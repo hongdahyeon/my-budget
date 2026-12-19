@@ -1,122 +1,281 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { LoginModal } from './components/auth/LoginModal';
+import { Dashboard } from './components/dashboard/Dashboard';
+import { EntriesPage } from './components/entries/EntriesPage';
+import { MyPage } from './components/mypage/MyPage';
+import { UsersPage } from './components/users/UsersPage';
+import type { AuthUser, UserRole } from './types/auth/auth.types';
 
-function App() {
-  const [count, setCount] = useState(0)
+type MenuKey = 'dashboard' | 'entries' | 'users' | 'mypage';
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+interface MenuItem {
+  key: MenuKey;
+  label: string;
+  section: string;
+  adminOnly?: boolean;
 }
 
-export default App
+const MENU_ITEMS: MenuItem[] = [
+  { key: 'dashboard', label: '대시보드', section: '메인' },
+  { key: 'entries', label: '입출금 관리', section: '가게부' },
+  { key: 'users', label: '사용자 관리', section: '관리', adminOnly: true },
+  { key: 'mypage', label: '마이페이지', section: '계정' },
+];
+
+const HEALTH_POLL_INTERVAL_MS = 60_000;
+
+export default function App() {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [activeMenu, setActiveMenu] = useState<MenuKey>('dashboard');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [dark, setDark] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const controllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+  }, [dark]);
+
+  // /api/health 헬스체크 (1분 주기 + 탭 복귀/수동 클릭 시 즉시 실행)
+  const checkHealth = useCallback(async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 5_000);
+
+    try {
+      const res = await fetch('/api/health', {
+        cache: 'no-store',
+        credentials: 'include',
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        if (controllerRef.current === controller) setConnected(false);
+        return;
+      }
+      const data = (await res.json()) as { ok?: boolean };
+      if (controllerRef.current === controller) setConnected(Boolean(data.ok));
+    } catch {
+      if (controllerRef.current === controller) setConnected(false);
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkHealth();
+    const timerId = window.setInterval(() => {
+      void checkHealth();
+    }, HEALTH_POLL_INTERVAL_MS);
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void checkHealth();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
+
+    return () => {
+      controllerRef.current?.abort();
+      window.clearInterval(timerId);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+    };
+  }, [checkHealth]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : { user: null }))
+      .then((data: { user?: AuthUser | null }) => {
+        if (active) setUser(data.user ?? null);
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      })
+      .finally(() => {
+        if (active) setChecking(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleLogout() {
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    setUser(null);
+    setActiveMenu('dashboard');
+  }
+
+  if (checking) return null;
+
+  if (!user) {
+    return (
+      <LoginModal
+        onAuthenticated={(loggedInUser) => {
+          setUser(loggedInUser);
+          setActiveMenu('dashboard');
+          void checkHealth();
+        }}
+      />
+    );
+  }
+
+  const isAdmin = (user.role as UserRole) === 'admin';
+  const visibleMenus = MENU_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  const sections = Array.from(new Set(visibleMenus.map((m) => m.section)));
+  const currentMenu: MenuKey =
+    visibleMenus.some((m) => m.key === activeMenu) ? activeMenu : 'dashboard';
+  const currentTitle =
+    visibleMenus.find((m) => m.key === currentMenu)?.label ?? '대시보드';
+
+  return (
+    <div className="flex h-svh overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <aside
+        className={`flex flex-col border-r border-slate-200 bg-white transition-all duration-200 dark:border-slate-800 dark:bg-slate-900 ${
+          sidebarOpen ? 'w-64' : 'w-20'
+        }`}
+      >
+        <div className="flex h-16 items-center gap-3 border-b border-slate-200 px-4 dark:border-slate-800">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white">
+            B
+          </div>
+          {sidebarOpen && (
+            <span className="truncate text-base font-bold text-blue-600 dark:text-blue-400">
+              My Budget
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => setActiveMenu('mypage')}
+            title="마이페이지로 이동"
+            className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1 text-left transition hover:bg-slate-100 dark:hover:bg-slate-800 ${
+              sidebarOpen ? '' : 'justify-center'
+            }`}
+          >
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-600 dark:bg-blue-950 dark:text-blue-400">
+              {user.name.slice(0, 1)}
+            </div>
+            {sidebarOpen && (
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{user.name}</p>
+                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                  {user.user_id} · {user.role}
+                </p>
+              </div>
+            )}
+          </button>
+          {sidebarOpen && (
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="ml-1 shrink-0 rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800"
+            >
+              나가기
+            </button>
+          )}
+        </div>
+
+        <nav className="flex-1 space-y-5 overflow-y-auto p-3">
+          {sections.map((section) => (
+            <div key={section}>
+              {sidebarOpen && (
+                <p className="mb-1.5 px-3 text-[11px] font-semibold text-slate-400">
+                  {section}
+                </p>
+              )}
+              <div className="space-y-1">
+                {visibleMenus
+                  .filter((m) => m.section === section)
+                  .map((item) => {
+                    const active = currentMenu === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => setActiveMenu(item.key)}
+                        className={`flex w-full items-center rounded-lg px-3 py-2 text-sm transition ${
+                          sidebarOpen ? 'justify-start' : 'justify-center'
+                        } ${
+                          active
+                            ? 'bg-blue-50 font-semibold text-blue-600 dark:bg-blue-950/70 dark:text-blue-400'
+                            : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className="truncate">
+                          {sidebarOpen ? item.label : item.label.slice(0, 1)}
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <div className="border-t border-slate-200 p-3 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => void checkHealth()}
+            title="클릭 시 즉시 확인 · 1분 주기로 /api/health 상태 확인"
+            className={`flex w-full items-center justify-center rounded-lg py-2 text-xs font-semibold transition ${
+              connected
+                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-400'
+                : 'bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-400'
+            }`}
+          >
+            {sidebarOpen
+              ? connected
+                ? 'Connected'
+                : 'Disconnected'
+              : connected
+                ? 'OK'
+                : 'ERR'}
+          </button>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              aria-label="사이드바 토글"
+              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              ☰
+            </button>
+            <h2 className="text-lg font-bold">{currentTitle}</h2>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-600 dark:bg-blue-950 dark:text-blue-400">
+              {user.role.toUpperCase()}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDark((d) => !d)}
+              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+            >
+              {dark ? '라이트' : '다크'}
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 overflow-y-auto p-6">
+          {currentMenu === 'dashboard' && <Dashboard user={user} />}
+          {currentMenu === 'entries' && <EntriesPage user={user} />}
+          {currentMenu === 'users' && isAdmin && <UsersPage />}
+          {currentMenu === 'mypage' && <MyPage user={user} />}
+        </main>
+      </div>
+    </div>
+  );
+}

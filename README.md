@@ -44,3 +44,10 @@ OS의 `hosts` 파일에 아래 항목을 추가합니다(포트 번호는 적지
 ```text
 127.0.0.1    my-budget
 ```
+
+---
+
+## 6. DB 초기화
+```bash
+Remove-Item data\my-budget.db, data\my-budget.db-wal, data\my-budget.db-shm, data\my-budget.db-journal -ErrorAction SilentlyContinue
+```
