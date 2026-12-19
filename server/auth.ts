@@ -1,5 +1,5 @@
 import * as crypto from 'node:crypto';
-import { Router, type Request, type Response, type NextFunction } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { db } from './db.js';
 
 export type UserRole = 'admin' | 'user';
@@ -10,17 +10,21 @@ export interface SessionUser {
   role: UserRole;
 }
 
+export interface AuthRequest extends Request {
+  user?: SessionUser;
+}
+
 const COOKIE_NAME = 'my_budget_session';
 const SECRET = process.env.AUTH_SECRET || 'my-budget-local-secret-change-me';
 
-/** 비밀번호를 솔트 기반 scrypt 해시로 변환 */
+/** 비밀번호를 랜덤 솔트 + scrypt 해시(`salt:hash`)로 변환 */
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
   return `${salt}:${derived}`;
 }
 
-/** 입력 비밀번호와 저장된 scrypt 해시 비교 */
+/** 입력 비밀번호와 DB 저장 해시를 타이밍 안전 비교로 검증 */
 export function verifyPassword(password: string, stored: string): boolean {
   const [salt, key] = stored.split(':');
   if (!salt || !key) return false;
@@ -30,22 +34,24 @@ export function verifyPassword(password: string, stored: string): boolean {
   return crypto.timingSafeEqual(derived, keyBuf);
 }
 
-/** 세션 페이로드 HMAC-SHA256 서명 */
+/** 세션 페이로드를 HMAC-SHA256 서명 토큰으로 생성 */
 export function signToken(payload: SessionUser): string {
   const data = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const sig = crypto.createHmac('sha256', SECRET).update(data).digest('base64url');
   return `${data}.${sig}`;
 }
 
-/** 쿠키 토큰 검증 및 세션 정보 반환 */
+/** 세션 토큰 서명 검증 */
 export function verifyToken(token: string | undefined): SessionUser | null {
   if (!token) return null;
   const [data, sig] = token.split('.');
   if (!data || !sig) return null;
+
   const expected = crypto.createHmac('sha256', SECRET).update(data).digest('base64url');
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+
   try {
     return JSON.parse(Buffer.from(data, 'base64url').toString('utf8')) as SessionUser;
   } catch {
@@ -59,31 +65,25 @@ function parseCookies(req: Request): Record<string, string> {
   return header.split(';').reduce<Record<string, string>>((acc, part) => {
     const idx = part.indexOf('=');
     if (idx === -1) return acc;
-    const k = part.slice(0, idx).trim();
-    const v = decodeURIComponent(part.slice(idx + 1).trim());
-    acc[k] = v;
+    const key = part.slice(0, idx).trim();
+    const val = decodeURIComponent(part.slice(idx + 1).trim());
+    acc[key] = val;
     return acc;
   }, {});
 }
 
-/** 요청 쿠키에서 로그인 사용자 정보를 req.user에 부착하는 미들웨어 */
-export function attachUser(
-  req: Request & { user?: SessionUser },
-  _res: Response,
-  next: NextFunction
-) {
+/** [미들웨어] 세션 쿠키를 검증해 req.user에 부착 */
+export function attachUser(req: AuthRequest, _res: Response, next: NextFunction): void {
   const cookies = parseCookies(req);
   const session = verifyToken(cookies[COOKIE_NAME]);
-  if (session) req.user = session;
+  if (session) {
+    req.user = session;
+  }
   next();
 }
 
-/** 로그인 필수 미들웨어 */
-export function requireAuth(
-  req: Request & { user?: SessionUser },
-  res: Response,
-  next: NextFunction
-) {
+/** [미들웨어] 로그인 필수 보호 */
+export function requireAuth(req: AuthRequest, res: Response, next: NextFunction): void {
   if (!req.user) {
     res.status(401).json({ error: '로그인이 필요합니다.' });
     return;
@@ -91,9 +91,9 @@ export function requireAuth(
   next();
 }
 
-/** 역할 제한 미들웨어 */
+/** [미들웨어] 역할 기반 접근 제어 */
 export function requireRole(...roles: UserRole[]) {
-  return (req: Request & { user?: SessionUser }, res: Response, next: NextFunction) => {
+  return (req: AuthRequest, res: Response, next: NextFunction): void => {
     if (!req.user) {
       res.status(401).json({ error: '로그인이 필요합니다.' });
       return;
@@ -106,20 +106,54 @@ export function requireRole(...roles: UserRole[]) {
   };
 }
 
+function setSessionCookie(res: Response, user: SessionUser): void {
+  res.cookie(COOKIE_NAME, signToken(user), {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 1000 * 60 * 60 * 24 * 7,
+  });
+}
+
 export const authRouter = Router();
 
-/** [POST /api/auth/register] 회원가입 API: users 테이블에 신규 계정(기본 role: 'user') 생성 */
-authRouter.post('/register', (req, res) => {
-  const { user_id, password, name } = req.body as {
+/**
+ * [GET /api/auth/check-id?user_id=...] 아이디 중복확인 API
+ * - 회원가입 모달의 '중복확인' 버튼에서 호출합니다.
+ */
+authRouter.get('/check-id', (req: Request, res: Response) => {
+  const userId = String(req.query.user_id ?? '').trim();
+  if (!userId) {
+    res.status(400).json({ available: false, error: '아이디를 입력하세요.' });
+    return;
+  }
+  const existing = db.prepare('SELECT id FROM users WHERE user_id = ?').get(userId);
+  res.json({ available: !existing });
+});
+
+/**
+ * [POST /api/auth/register] 회원가입 API
+ * - Body: { user_id, name, password, role }
+ * - role은 'admin' 또는 'user'만 허용 (기본 'user')
+ */
+authRouter.post('/register', (req: Request, res: Response) => {
+  const { user_id, name, password, role } = req.body as {
     user_id?: string;
-    password?: string;
     name?: string;
+    password?: string;
+    role?: UserRole;
   };
 
   const trimmedId = user_id?.trim() ?? '';
   const trimmedName = name?.trim() ?? '';
-  if (!trimmedId || !password || !trimmedName) {
+  const resolvedRole: UserRole = role === 'admin' ? 'admin' : 'user';
+
+  if (!trimmedId || !trimmedName || !password) {
     res.status(400).json({ error: '아이디, 이름, 비밀번호를 모두 입력하세요.' });
+    return;
+  }
+  if (password.length < 4) {
+    res.status(400).json({ error: '비밀번호는 4자 이상 입력하세요.' });
     return;
   }
 
@@ -129,53 +163,59 @@ authRouter.post('/register', (req, res) => {
     return;
   }
 
-  const role: UserRole = 'user';
-  db.prepare('INSERT INTO users (user_id, password, name, role) VALUES (?, ?, ?, ?)').run(
-    trimmedId,
-    hashPassword(password),
-    trimmedName,
-    role
-  );
+  db.prepare(
+    'INSERT INTO users (user_id, password, name, role) VALUES (?, ?, ?, ?)'
+  ).run(trimmedId, hashPassword(password), trimmedName, resolvedRole);
 
-  const sessionUser: SessionUser = { user_id: trimmedId, name: trimmedName, role };
-  res.cookie(COOKIE_NAME, signToken(sessionUser), {
-    httpOnly: true,
-    sameSite: 'lax',
-    path: '/',
-  });
+  const sessionUser: SessionUser = {
+    user_id: trimmedId,
+    name: trimmedName,
+    role: resolvedRole,
+  };
+  setSessionCookie(res, sessionUser);
   res.status(201).json({ user: sessionUser });
 });
 
-/** [POST /api/auth/login] 로그인 API: 아이디/비밀번호 검증 후 세션 쿠키 발급 */
-authRouter.post('/login', (req, res) => {
+/**
+ * [POST /api/auth/login] 로그인 API
+ * - Body: { user_id, password }
+ */
+authRouter.post('/login', (req: Request, res: Response) => {
   const { user_id, password } = req.body as { user_id?: string; password?: string };
+  const trimmedId = user_id?.trim() ?? '';
+
+  if (!trimmedId || !password) {
+    res.status(400).json({ error: '아이디와 비밀번호를 입력하세요.' });
+    return;
+  }
+
   const row = db
     .prepare('SELECT user_id, password, name, role FROM users WHERE user_id = ?')
-    .get(user_id?.trim() ?? '') as
+    .get(trimmedId) as
     | { user_id: string; password: string; name: string; role: UserRole }
     | undefined;
 
-  if (!row || !password || !verifyPassword(password, row.password)) {
+  if (!row || !verifyPassword(password, row.password)) {
     res.status(401).json({ error: '아이디 또는 비밀번호가 올바르지 않습니다.' });
     return;
   }
 
-  const sessionUser: SessionUser = { user_id: row.user_id, name: row.name, role: row.role };
-  res.cookie(COOKIE_NAME, signToken(sessionUser), {
-    httpOnly: true,
-    sameSite: 'lax',
-    path: '/',
-  });
+  const sessionUser: SessionUser = {
+    user_id: row.user_id,
+    name: row.name,
+    role: row.role,
+  };
+  setSessionCookie(res, sessionUser);
   res.json({ user: sessionUser });
 });
 
 /** [GET /api/auth/me] 현재 로그인 사용자 조회 API */
-authRouter.get('/me', (req: Request & { user?: SessionUser }, res) => {
+authRouter.get('/me', (req: AuthRequest, res: Response) => {
   res.json({ user: req.user ?? null });
 });
 
-/** [POST /api/auth/logout] 로그아웃 API: 세션 쿠키 삭제 */
-authRouter.post('/logout', (_req, res) => {
-  res.clearCookie(COOKIE_NAME, { path: '/' });
+/** [POST /api/auth/logout] 로그아웃 API */
+authRouter.post('/logout', (_req: Request, res: Response) => {
+  res.clearCookie(COOKIE_NAME, { httpOnly: true, sameSite: 'lax', path: '/' });
   res.json({ ok: true });
 });
