@@ -2,22 +2,30 @@ import express from 'express';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { db } from './db.js';
+import { attachUser, authRouter, requireAuth, type SessionUser } from './auth.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 8083);
 
 app.use(express.json());
+app.use(attachUser);
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'my-budget' });
 });
 
-app.get('/api/entries', (_req, res) => {
-  const rows = db.prepare('SELECT * FROM entries ORDER BY occurred_at DESC, id DESC').all();
+// 인증 라우트 연결 (/api/auth/register, login, me, logout)
+app.use('/api/auth', authRouter);
+
+// 내역 API는 로그인 필수
+app.get('/api/entries', requireAuth, (req: express.Request & { user?: SessionUser }, res) => {
+  const rows = db
+    .prepare('SELECT * FROM entries WHERE user_id = ? OR user_id IS NULL ORDER BY occurred_at DESC, id DESC')
+    .all(req.user!.user_id);
   res.json(rows);
 });
 
-app.post('/api/entries', (req, res) => {
+app.post('/api/entries', requireAuth, (req: express.Request & { user?: SessionUser }, res) => {
   const { type, category, amount, memo = '', occurred_at } = req.body as {
     type?: 'income' | 'expense';
     category?: string;
@@ -25,36 +33,20 @@ app.post('/api/entries', (req, res) => {
     memo?: string;
     occurred_at?: string;
   };
-
-  if (type !== 'income' && type !== 'expense') {
-    res.status(400).json({ error: 'type must be income or expense' });
-    return;
-  }
-
-  const numericAmount = Number(amount);
-  if (!category?.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0) {
-    res.status(400).json({ error: 'invalid category or amount' });
-    return;
-  }
-
   const dateStr = occurred_at || new Date().toISOString().slice(0, 10);
   const info = db
     .prepare(
-      'INSERT INTO entries (type, category, amount, memo, occurred_at) VALUES (?, ?, ?, ?, ?)'
+      'INSERT INTO entries (user_id, type, category, amount, memo, occurred_at) VALUES (?, ?, ?, ?, ?, ?)'
     )
-    .run(type, category.trim(), Math.round(numericAmount), memo.trim(), dateStr);
-
+    .run(req.user!.user_id, type, category, Number(amount), memo, dateStr);
   res.status(201).json({ id: info.lastInsertRowid });
 });
 
-app.delete('/api/entries/:id', (req, res) => {
+app.delete('/api/entries/:id', requireAuth, (req: express.Request & { user?: SessionUser }, res) => {
   const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id <= 0) {
-    res.status(400).json({ error: 'invalid id' });
-    return;
-  }
-
-  const info = db.prepare('DELETE FROM entries WHERE id = ?').run(id);
+  const info = db
+    .prepare('DELETE FROM entries WHERE id = ? AND (user_id = ? OR user_id IS NULL)')
+    .run(id, req.user!.user_id);
   res.json({ deleted: info.changes > 0 });
 });
 

@@ -9,12 +9,12 @@ const dbPath = process.env.DB_PATH || path.join(dataDir, 'my-budget.db');
 export const db = new DatabaseSync(dbPath);
 
 db.exec(`
-  CREATE TABLE IF NOT EXISTS entries (
+  CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    type TEXT NOT NULL CHECK (type IN ('income', 'expense')),
-    category TEXT NOT NULL,
-    amount INTEGER NOT NULL,
-    memo TEXT DEFAULT '',
-    occurred_at TEXT NOT NULL
+    user_id TEXT NOT NULL UNIQUE,
+    password TEXT NOT NULL,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
 `);
