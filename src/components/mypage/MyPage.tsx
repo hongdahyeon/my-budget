@@ -1,53 +1,348 @@
+import { useEffect, useMemo, useState } from 'react';
 import type { AuthUser } from '../../types/auth/auth.types';
 
 interface MyPageProps {
   user: AuthUser;
+  onUserUpdated?: (user: AuthUser) => void;
 }
 
-export function MyPage({ user }: MyPageProps) {
+interface TodayCalendarItem {
+  id: number;
+  category: 'budget' | 'schedule';
+  start_date: string;
+  end_date: string;
+  title: string;
+  amount: number;
+  memo: string;
+}
+
+function getTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** 좌측(프로필 정보 및 이름 수정 모달)과 우측(오늘의 지출 내역 및 할일) 패널로 구성된 마이페이지 화면 */
+export function MyPage({ user, onUserUpdated }: MyPageProps) {
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState(user.name);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+
+  const [todayItems, setTodayItems] = useState<TodayCalendarItem[]>([]);
+  const [loadingToday, setLoadingToday] = useState(true);
+
+  const todayKey = useMemo(() => getTodayDateKey(), []);
+
+  // 오늘 날짜에 해당하는 달력 항목(지출 내역 / 할일) 조회
+  useEffect(() => {
+    let active = true;
+    setLoadingToday(true);
+    fetch(
+      `/api/calendar/items?start=${encodeURIComponent(todayKey)}&end=${encodeURIComponent(todayKey)}`,
+      { credentials: 'include' }
+    )
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as { items?: TodayCalendarItem[] };
+        if (active) setTodayItems(data.items ?? []);
+      })
+      .finally(() => {
+        if (active) setLoadingToday(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [todayKey]);
+
+  const todayBudgets = useMemo(
+    () => todayItems.filter((item) => item.category === 'budget'),
+    [todayItems]
+  );
+
+  const todaySchedules = useMemo(
+    () => todayItems.filter((item) => item.category === 'schedule'),
+    [todayItems]
+  );
+
+  const totalTodayBudget = useMemo(
+    () => todayBudgets.reduce((sum, item) => sum + (item.amount || 0), 0),
+    [todayBudgets]
+  );
+
+  const openEditModal = () => {
+    setEditName(user.name);
+    setSaveError('');
+    setEditOpen(true);
+  };
+
+  // 이름 수정 모달 저장 처리
+  const handleSaveName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = editName.trim();
+    if (!trimmed) {
+      setSaveError('이름을 입력하세요.');
+      return;
+    }
+
+    setSaving(true);
+    setSaveError('');
+    try {
+      const res = await fetch('/api/auth/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const data = (await res.json()) as { user?: AuthUser; error?: string };
+      if (!res.ok || !data.user) {
+        setSaveError(data.error || '정보 수정에 실패했습니다.');
+        return;
+      }
+
+      onUserUpdated?.(data.user);
+      setEditOpen(false);
+    } catch {
+      setSaveError('서버와 통신할 수 없습니다.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <section className="space-y-4">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-4">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xl font-bold text-blue-600 dark:bg-blue-950 dark:text-blue-400">
-            {user.name.slice(0, 1)}
+    <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* 좌측 패널: 사용자 정보 및 수정 */}
+      <div className="space-y-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-4">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xl font-bold text-blue-600 dark:bg-blue-950 dark:text-blue-400">
+                {user.name.slice(0, 1)}
+              </div>
+              <div className="min-w-0">
+                <h3 className="truncate text-lg font-bold">{user.name}</h3>
+                <p className="truncate text-sm text-slate-500 dark:text-slate-400">
+                  @{user.user_id}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={openEditModal}
+              title="내 정보 수정"
+              aria-label="내 정보 수정"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3.5 w-3.5"
+              >
+                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+              </svg>
+              수정
+            </button>
           </div>
-          <div className="min-w-0">
-            <h3 className="truncate text-lg font-bold">{user.name}</h3>
-            <p className="truncate text-sm text-slate-500 dark:text-slate-400">
-              @{user.user_id}
+        </div>
+
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+            <h4 className="text-base font-bold">계정 정보</h4>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              현재 로그인된 사용자 정보입니다.
             </p>
           </div>
+
+          <dl className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
+            <div className="flex items-center justify-between px-6 py-4">
+              <dt className="text-slate-500 dark:text-slate-400">이름</dt>
+              <dd className="font-medium">{user.name}</dd>
+            </div>
+            <div className="flex items-center justify-between px-6 py-4">
+              <dt className="text-slate-500 dark:text-slate-400">아이디</dt>
+              <dd className="font-medium">{user.user_id}</dd>
+            </div>
+            <div className="flex items-center justify-between px-6 py-4">
+              <dt className="text-slate-500 dark:text-slate-400">권한</dt>
+              <dd>
+                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold uppercase text-blue-600 dark:bg-blue-950 dark:text-blue-400">
+                  {user.role}
+                </span>
+              </dd>
+            </div>
+          </dl>
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="border-b border-slate-200 px-6 py-4 dark:border-slate-800">
-          <h4 className="text-base font-bold">계정 정보</h4>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            현재 로그인된 사용자 정보입니다.
-          </p>
+      {/* 우측 패널: 오늘의 지출 내역 & 오늘의 할일 */}
+      <div className="space-y-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+            <div>
+              <h4 className="text-base font-bold">오늘 나의 지출 내역</h4>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                {todayKey} 기준
+              </p>
+            </div>
+            <span className="text-sm font-bold text-blue-600 dark:text-blue-400">
+              {totalTodayBudget.toLocaleString('ko-KR')}원
+            </span>
+          </div>
+
+          <div className="mt-3 space-y-2">
+            {loadingToday ? (
+              <p className="py-4 text-center text-xs text-slate-400">
+                불러오는 중...
+              </p>
+            ) : todayBudgets.length === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-400 dark:text-slate-500">
+                오늘 등록된 지출 내역이 없습니다.
+              </p>
+            ) : (
+              todayBudgets.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between rounded-xl border border-slate-100 px-3.5 py-2.5 text-xs dark:border-slate-800"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                      {item.title}
+                    </p>
+                    {item.memo && (
+                      <p className="truncate text-slate-500 dark:text-slate-400">
+                        {item.memo}
+                      </p>
+                    )}
+                  </div>
+                  <span className="ml-3 shrink-0 font-semibold text-blue-600 dark:text-blue-400">
+                    {item.amount.toLocaleString('ko-KR')}원
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
         </div>
 
-        <dl className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
-          <div className="flex items-center justify-between px-6 py-4">
-            <dt className="text-slate-500 dark:text-slate-400">이름</dt>
-            <dd className="font-medium">{user.name}</dd>
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+            <div>
+              <h4 className="text-base font-bold">오늘 나의 할일</h4>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                {todayKey} 기준
+              </p>
+            </div>
+            <span className="rounded-full bg-violet-50 px-2.5 py-0.5 text-xs font-semibold text-violet-600 dark:bg-violet-950/70 dark:text-violet-300">
+              {todaySchedules.length}건
+            </span>
           </div>
-          <div className="flex items-center justify-between px-6 py-4">
-            <dt className="text-slate-500 dark:text-slate-400">아이디</dt>
-            <dd className="font-medium">{user.user_id}</dd>
+
+          <div className="mt-3 space-y-2">
+            {loadingToday ? (
+              <p className="py-4 text-center text-xs text-slate-400">
+                불러오는 중...
+              </p>
+            ) : todaySchedules.length === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-400 dark:text-slate-500">
+                오늘 등록된 할일이 없습니다.
+              </p>
+            ) : (
+              todaySchedules.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-xl border border-slate-100 px-3.5 py-2.5 text-xs dark:border-slate-800"
+                >
+                  <p className="font-semibold text-slate-800 dark:text-slate-100">
+                    {item.title}
+                  </p>
+                  {item.memo && (
+                    <p className="mt-0.5 text-slate-500 dark:text-slate-400">
+                      {item.memo}
+                    </p>
+                  )}
+                </div>
+              ))
+            )}
           </div>
-          <div className="flex items-center justify-between px-6 py-4">
-            <dt className="text-slate-500 dark:text-slate-400">권한</dt>
-            <dd>
-              <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold uppercase text-blue-600 dark:bg-blue-950 dark:text-blue-400">
-                {user.role}
-              </span>
-            </dd>
-          </div>
-        </dl>
+        </div>
       </div>
+
+      {/* 이름 수정 모달 */}
+      {editOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <h4 className="text-base font-bold">내 정보 수정</h4>
+              <button
+                type="button"
+                onClick={() => setEditOpen(false)}
+                title="닫기"
+                aria-label="닫기"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-4 w-4"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSaveName(e)} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  이름
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  placeholder="이름을 입력하세요"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+
+              {saveError && (
+                <p className="text-xs font-medium text-rose-500">{saveError}</p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {saving ? '저장 중...' : '저장'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

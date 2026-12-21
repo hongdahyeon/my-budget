@@ -214,6 +214,36 @@ authRouter.get('/me', (req: AuthRequest, res: Response) => {
   res.json({ user: req.user ?? null });
 });
 
+/** [PATCH /api/auth/me] 현재 로그인 사용자 이름 수정 API */
+authRouter.patch('/me', requireAuth, (req: AuthRequest, res: Response) => {
+  const { name } = req.body as { name?: string };
+  const trimmedName = (name ?? '').trim();
+  if (!trimmedName) {
+    res.status(400).json({ error: '이름을 입력하세요.' });
+    return;
+  }
+
+  db.prepare('UPDATE users SET name = ? WHERE user_id = ?').run(
+    trimmedName,
+    req.user!.user_id
+  );
+
+  const updatedUser: SessionUser = {
+    user_id: req.user!.user_id,
+    name: trimmedName,
+    role: req.user!.role,
+  };
+  const token = signToken(updatedUser);
+  res.cookie(COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+
+  res.json({ user: updatedUser });
+});
+
 /** [POST /api/auth/logout] 로그아웃 API */
 authRouter.post('/logout', (_req: Request, res: Response) => {
   res.clearCookie(COOKIE_NAME, { httpOnly: true, sameSite: 'lax', path: '/' });

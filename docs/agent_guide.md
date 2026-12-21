@@ -88,3 +88,7 @@ const MENU_ITEMS: MenuItem[] = [
 - `users`: `id`, `user_id` (UNIQUE), `password`, `name`, `role` (`'admin' | 'user'`), `created_at`
 - `entries`: 사용자별 분리(`user_id`)를 고려해 스키마를 유지합니다.
 - DB 초기화 전에는 서버를 종료하고, WAL/SHM/Journal 파일까지 함께 정리합니다.
+
+
+### 3.5 주석 작성
+- 모든 파일을 만들고 나면, 각 파일에 대해서 주석을 통해 기능을 설명합니다.

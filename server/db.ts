@@ -8,7 +8,10 @@ fs.mkdirSync(dataDir, { recursive: true });
 const dbPath = process.env.DB_PATH || path.join(dataDir, 'my-budget.db');
 export const db = new DatabaseSync(dbPath);
 
+db.exec('PRAGMA foreign_keys = ON;');
+
 db.exec(`
+  -- 사용자 계정 정보를 저장하는 테이블
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL UNIQUE,
@@ -16,5 +19,41 @@ db.exec(`
     name TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  -- 달력에 표시되는 가게부 및 일정표 항목을 통합 저장하는 테이블
+  CREATE TABLE IF NOT EXISTS calendar_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    category TEXT NOT NULL CHECK (category IN ('budget', 'schedule')),
+    start_date TEXT NOT NULL,
+    end_date TEXT NOT NULL,
+    title TEXT NOT NULL,
+    amount INTEGER NOT NULL DEFAULT 0,
+    memo TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_calendar_user_range
+    ON calendar_items (user_id, start_date, end_date);
+
+  -- 가게부와 일정표에서 각각 분리해 사용하는 다중 선택용 카테고리(태그) 테이블
+  CREATE TABLE IF NOT EXISTS calendar_categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('budget', 'schedule')),
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    UNIQUE (user_id, type, name)
+  );
+
+  -- calendar_items와 calendar_categories 간의 다대다(N:M) 매핑 테이블
+  CREATE TABLE IF NOT EXISTS calendar_item_categories (
+    item_id INTEGER NOT NULL,
+    category_id INTEGER NOT NULL,
+    PRIMARY KEY (item_id, category_id),
+    FOREIGN KEY (item_id) REFERENCES calendar_items (id) ON DELETE CASCADE,
+    FOREIGN KEY (category_id) REFERENCES calendar_categories (id) ON DELETE CASCADE
   );
 `);

@@ -4,6 +4,7 @@ interface EntriesPageProps {
   user: AuthUser;
 }
 
+/** 사용자의 수입/지출 내역을 관리하는 입출금 화면 */
 export function EntriesPage({ user }: EntriesPageProps) {
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">

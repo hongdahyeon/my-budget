@@ -7,6 +7,7 @@ interface LoginModalProps {
 
 const REMEMBER_ID_KEY = 'my_budget_remember_user_id';
 
+/** 로그인 및 회원가입 오버레이 모달을 제공하는 인증 컴포넌트 */
 export function LoginModal({ onAuthenticated }: LoginModalProps) {
   // 로그인 폼 상태
   const [userId, setUserId] = useState('');
@@ -28,6 +29,7 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
   const [registerError, setRegisterError] = useState('');
   const [registering, setRegistering] = useState(false);
 
+  // 저장된 아이디 불러오기
   useEffect(() => {
     const saved = localStorage.getItem(REMEMBER_ID_KEY);
     if (saved) {
@@ -36,6 +38,7 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
     }
   }, []);
 
+  // 회원가입 모달 초기화 후 열기
   function openRegisterModal() {
     setRegisterError('');
     setIdCheckMessage('');
@@ -48,6 +51,7 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
     setRegisterOpen(true);
   }
 
+  // 아이디 중복 확인 API 호출
   async function handleCheckDuplicateId() {
     const trimmed = regUserId.trim();
     setRegisterError('');
@@ -83,6 +87,7 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
     }
   }
 
+  // 로그인 폼 제출 처리
   async function handleLoginSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoginError('');
@@ -118,6 +123,7 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
     }
   }
 
+  // 회원가입 폼 제출 및 유효성 검사
   async function handleRegisterSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setRegisterError('');

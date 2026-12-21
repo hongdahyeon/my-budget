@@ -86,6 +86,360 @@ app.delete(
   }
 );
 
+// 달력 카테고리(가게부/일정표 분리) CRUD API
+app.get(
+  '/api/calendar/categories',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const type = req.query.type as string | undefined;
+    try {
+      const rows =
+        type === 'budget' || type === 'schedule'
+          ? db
+              .prepare(
+                'SELECT id, type, name FROM calendar_categories WHERE user_id = ? AND type = ? ORDER BY name ASC'
+              )
+              .all(req.user!.user_id, type)
+          : db
+              .prepare(
+                'SELECT id, type, name FROM calendar_categories WHERE user_id = ? ORDER BY type ASC, name ASC'
+              )
+              .all(req.user!.user_id);
+      res.json({ categories: rows });
+    } catch {
+      res.status(500).json({ error: '카테고리 조회 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.post(
+  '/api/calendar/categories',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const { type, name } = req.body as {
+      type?: 'budget' | 'schedule';
+      name?: string;
+    };
+    const trimmedName = (name ?? '').trim();
+    if ((type !== 'budget' && type !== 'schedule') || !trimmedName) {
+      res.status(400).json({ error: '구분과 카테고리 이름을 입력하세요.' });
+      return;
+    }
+
+    try {
+      const existing = db
+        .prepare(
+          'SELECT id, type, name FROM calendar_categories WHERE user_id = ? AND type = ? AND name = ?'
+        )
+        .get(req.user!.user_id, type, trimmedName);
+      if (existing) {
+        res.json({ category: existing });
+        return;
+      }
+
+      const info = db
+        .prepare(
+          'INSERT INTO calendar_categories (user_id, type, name) VALUES (?, ?, ?)'
+        )
+        .run(req.user!.user_id, type, trimmedName);
+      res.status(201).json({
+        category: { id: Number(info.lastInsertRowid), type, name: trimmedName },
+      });
+    } catch {
+      res.status(500).json({ error: '카테고리 생성 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.delete(
+  '/api/calendar/categories/:id',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const id = Number(req.params.id);
+    const info = db
+      .prepare('DELETE FROM calendar_categories WHERE id = ? AND user_id = ?')
+      .run(id, req.user!.user_id);
+    res.json({ deleted: info.changes > 0 });
+  }
+);
+
+// 달력 항목(calendar_items) CRUD API
+interface CalendarItemRow {
+  id: number;
+  user_id: string;
+  category: 'budget' | 'schedule';
+  start_date: string;
+  end_date: string;
+  title: string;
+  amount: number;
+  memo: string;
+}
+
+function syncItemCategories(
+  itemId: number,
+  userId: string,
+  itemType: 'budget' | 'schedule',
+  categoryIds: number[]
+) {
+  db.prepare('DELETE FROM calendar_item_categories WHERE item_id = ?').run(
+    itemId
+  );
+  if (categoryIds.length === 0) return;
+
+  const checkStmt = db.prepare(
+    'SELECT id FROM calendar_categories WHERE id = ? AND user_id = ? AND type = ?'
+  );
+  const insertStmt = db.prepare(
+    'INSERT OR IGNORE INTO calendar_item_categories (item_id, category_id) VALUES (?, ?)'
+  );
+  for (const catId of categoryIds) {
+    if (checkStmt.get(catId, userId, itemType)) {
+      insertStmt.run(itemId, catId);
+    }
+  }
+}
+
+function getItemCategories(itemId: number) {
+  return db
+    .prepare(
+      `SELECT c.id, c.type, c.name
+       FROM calendar_categories c
+       INNER JOIN calendar_item_categories m ON m.category_id = c.id
+       WHERE m.item_id = ?
+       ORDER BY c.name ASC`
+    )
+    .all(itemId);
+}
+
+app.get(
+  '/api/calendar/items',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const start = req.query.start as string | undefined;
+    const end = req.query.end as string | undefined;
+    const category = req.query.category as string | undefined;
+
+    try {
+      const conditions = ['user_id = ?'];
+      const params: (string | number)[] = [req.user!.user_id];
+
+      if (start && end) {
+        conditions.push('start_date <= ? AND end_date >= ?');
+        params.push(end, start);
+      }
+      if (category === 'budget' || category === 'schedule') {
+        conditions.push('category = ?');
+        params.push(category);
+      }
+
+      const rows = db
+        .prepare(
+          `SELECT id, user_id, category, start_date, end_date, title, amount, memo
+           FROM calendar_items
+           WHERE ${conditions.join(' AND ')}
+           ORDER BY start_date ASC, id DESC`
+        )
+        .all(...params) as unknown as CalendarItemRow[];
+
+      const items = rows.map((row) => ({
+        ...row,
+        categories: getItemCategories(row.id),
+      }));
+      res.json({ items });
+    } catch {
+      res.status(500).json({ error: '달력 항목 조회 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.post(
+  '/api/calendar/items',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const {
+      category,
+      start_date,
+      end_date,
+      title,
+      amount = 0,
+      memo = '',
+      categoryIds = [],
+    } = req.body as {
+      category?: 'budget' | 'schedule';
+      start_date?: string;
+      end_date?: string;
+      title?: string;
+      amount?: number;
+      memo?: string;
+      categoryIds?: number[];
+    };
+
+    const trimmedTitle = (title ?? '').trim();
+    if (
+      (category !== 'budget' && category !== 'schedule') ||
+      !start_date ||
+      !end_date ||
+      !trimmedTitle
+    ) {
+      res.status(400).json({ error: '구분, 시작일, 종료일, 내용은 필수입니다.' });
+      return;
+    }
+
+    const numericAmount = Number(amount);
+    if (category === 'budget' && (!Number.isFinite(numericAmount) || numericAmount <= 0)) {
+      res.status(400).json({ error: '가게부 항목은 0보다 큰 금액이 필수입니다.' });
+      return;
+    }
+
+    const [sDate, eDate] =
+      start_date <= end_date ? [start_date, end_date] : [end_date, start_date];
+
+    try {
+      const info = db
+        .prepare(
+          `INSERT INTO calendar_items (user_id, category, start_date, end_date, title, amount, memo)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          req.user!.user_id,
+          category,
+          sDate,
+          eDate,
+          trimmedTitle,
+          category === 'budget' ? Math.trunc(numericAmount) : 0,
+          (memo ?? '').trim()
+        );
+
+      const itemId = Number(info.lastInsertRowid);
+      syncItemCategories(
+        itemId,
+        req.user!.user_id,
+        category,
+        Array.isArray(categoryIds) ? categoryIds.map(Number) : []
+      );
+
+      res.status(201).json({
+        item: {
+          id: itemId,
+          category,
+          start_date: sDate,
+          end_date: eDate,
+          title: trimmedTitle,
+          amount: category === 'budget' ? Math.trunc(numericAmount) : 0,
+          memo: (memo ?? '').trim(),
+          categories: getItemCategories(itemId),
+        },
+      });
+    } catch {
+      res.status(500).json({ error: '달력 항목 저장 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.put(
+  '/api/calendar/items/:id',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const id = Number(req.params.id);
+    const {
+      category,
+      start_date,
+      end_date,
+      title,
+      amount = 0,
+      memo = '',
+      categoryIds = [],
+    } = req.body as {
+      category?: 'budget' | 'schedule';
+      start_date?: string;
+      end_date?: string;
+      title?: string;
+      amount?: number;
+      memo?: string;
+      categoryIds?: number[];
+    };
+
+    const trimmedTitle = (title ?? '').trim();
+    if (
+      (category !== 'budget' && category !== 'schedule') ||
+      !start_date ||
+      !end_date ||
+      !trimmedTitle
+    ) {
+      res.status(400).json({ error: '구분, 시작일, 종료일, 내용은 필수입니다.' });
+      return;
+    }
+
+    const numericAmount = Number(amount);
+    if (category === 'budget' && (!Number.isFinite(numericAmount) || numericAmount <= 0)) {
+      res.status(400).json({ error: '가게부 항목은 0보다 큰 금액이 필수입니다.' });
+      return;
+    }
+
+    const [sDate, eDate] =
+      start_date <= end_date ? [start_date, end_date] : [end_date, start_date];
+
+    try {
+      const info = db
+        .prepare(
+          `UPDATE calendar_items
+           SET category = ?, start_date = ?, end_date = ?, title = ?, amount = ?, memo = ?,
+               updated_at = datetime('now', 'localtime')
+           WHERE id = ? AND user_id = ?`
+        )
+        .run(
+          category,
+          sDate,
+          eDate,
+          trimmedTitle,
+          category === 'budget' ? Math.trunc(numericAmount) : 0,
+          (memo ?? '').trim(),
+          id,
+          req.user!.user_id
+        );
+
+      if (info.changes === 0) {
+        res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
+        return;
+      }
+
+      syncItemCategories(
+        id,
+        req.user!.user_id,
+        category,
+        Array.isArray(categoryIds) ? categoryIds.map(Number) : []
+      );
+
+      res.json({
+        item: {
+          id,
+          category,
+          start_date: sDate,
+          end_date: eDate,
+          title: trimmedTitle,
+          amount: category === 'budget' ? Math.trunc(numericAmount) : 0,
+          memo: (memo ?? '').trim(),
+          categories: getItemCategories(id),
+        },
+      });
+    } catch {
+      res.status(500).json({ error: '달력 항목 수정 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.delete(
+  '/api/calendar/items/:id',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const id = Number(req.params.id);
+    const info = db
+      .prepare('DELETE FROM calendar_items WHERE id = ? AND user_id = ?')
+      .run(id, req.user!.user_id);
+    res.json({ deleted: info.changes > 0 });
+  }
+);
+
 const distDir = path.resolve(process.cwd(), 'dist');
 const distIndex = path.join(distDir, 'index.html');
 
