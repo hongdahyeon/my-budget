@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LoginModal } from './components/auth/LoginModal';
+import { CalendarPage } from './components/calendar/CalendarPage';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { EntriesPage } from './components/entries/EntriesPage';
 import { MyPage } from './components/mypage/MyPage';
 import { UsersPage } from './components/users/UsersPage';
 import type { AuthUser, UserRole } from './types/auth/auth.types';
 
-type MenuKey = 'dashboard' | 'entries' | 'users' | 'mypage';
+type MenuKey = 'dashboard' | 'entries' | 'users' | 'mypage' | 'calendar';
 
 interface MenuItem {
   key: MenuKey;
@@ -15,15 +16,25 @@ interface MenuItem {
   adminOnly?: boolean;
 }
 
+// 사이드바 메뉴에 노출되는 기본 항목 목록 (마이페이지·달력은 별도 영역에서 진입)
 const MENU_ITEMS: MenuItem[] = [
   { key: 'dashboard', label: '대시보드', section: '메인' },
   { key: 'entries', label: '입출금 관리', section: '가게부' },
   { key: 'users', label: '사용자 관리', section: '관리', adminOnly: true },
-  { key: 'mypage', label: '마이페이지', section: '계정' },
 ];
+
+// 메뉴 키별 헤더 타이틀 매핑 상수
+const MENU_TITLES: Record<MenuKey, string> = {
+  dashboard: '대시보드',
+  entries: '입출금 관리',
+  users: '사용자 관리',
+  mypage: '마이페이지',
+  calendar: '달력',
+};
 
 const HEALTH_POLL_INTERVAL_MS = 60_000;
 
+/** 앱 전체 레이아웃 셸, 인증 분기, 메뉴/헤더 전환을 담당하는 루트 컴포넌트 */
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [checking, setChecking] = useState(true);
@@ -124,13 +135,17 @@ export default function App() {
     );
   }
 
+  // 권한 및 특수 화면(mypage, calendar)을 고려한 현재 활성 메뉴·제목 계산
   const isAdmin = (user.role as UserRole) === 'admin';
   const visibleMenus = MENU_ITEMS.filter((item) => !item.adminOnly || isAdmin);
   const sections = Array.from(new Set(visibleMenus.map((m) => m.section)));
   const currentMenu: MenuKey =
-    visibleMenus.some((m) => m.key === activeMenu) ? activeMenu : 'dashboard';
-  const currentTitle =
-    visibleMenus.find((m) => m.key === currentMenu)?.label ?? '대시보드';
+    activeMenu === 'mypage' ||
+    activeMenu === 'calendar' ||
+    visibleMenus.some((m) => m.key === activeMenu)
+      ? activeMenu
+      : 'dashboard';
+  const currentTitle = MENU_TITLES[currentMenu];
 
   return (
     <div className="flex h-svh overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -175,9 +190,24 @@ export default function App() {
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="ml-1 shrink-0 rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800"
+              title="로그아웃"
+              aria-label="로그아웃"
+              className="ml-1 shrink-0 rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800 dark:hover:text-rose-400"
             >
-              나가기
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+              >
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" x2="9" y1="12" y2="12" />
+              </svg>
             </button>
           )}
         </div>
@@ -256,15 +286,75 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2.5">
-            <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-600 dark:bg-blue-950 dark:text-blue-400">
-              {user.role.toUpperCase()}
-            </span>
+            <button
+              type="button"
+              onClick={() => setActiveMenu('calendar')}
+              title="달력"
+              aria-label="달력"
+              className={`rounded-lg border p-1.5 transition ${
+                currentMenu === 'calendar'
+                  ? 'border-blue-600 bg-blue-50 text-blue-600 dark:border-blue-500 dark:bg-blue-950/70 dark:text-blue-400'
+                  : 'border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+              >
+                <rect width="18" height="18" x="3" y="4" rx="2" ry="2" />
+                <line x1="16" x2="16" y1="2" y2="6" />
+                <line x1="8" x2="8" y1="2" y2="6" />
+                <line x1="3" x2="21" y1="10" y2="10" />
+              </svg>
+            </button>
             <button
               type="button"
               onClick={() => setDark((d) => !d)}
-              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+              title={dark ? '라이트 모드로 전환' : '다크 모드로 전환'}
+              aria-label={dark ? '라이트 모드로 전환' : '다크 모드로 전환'}
+              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
             >
-              {dark ? '라이트' : '다크'}
+              {dark ? (
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-4 w-4"
+                >
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2" />
+                  <path d="M12 20v2" />
+                  <path d="m4.93 4.93 1.41 1.41" />
+                  <path d="m17.66 17.66 1.41 1.41" />
+                  <path d="M2 12h2" />
+                  <path d="M20 12h2" />
+                  <path d="m6.34 17.66-1.41 1.41" />
+                  <path d="m19.07 4.93-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-4 w-4"
+                >
+                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                </svg>
+              )}
             </button>
           </div>
         </header>
@@ -273,7 +363,10 @@ export default function App() {
           {currentMenu === 'dashboard' && <Dashboard user={user} />}
           {currentMenu === 'entries' && <EntriesPage user={user} />}
           {currentMenu === 'users' && isAdmin && <UsersPage />}
-          {currentMenu === 'mypage' && <MyPage user={user} />}
+          {currentMenu === 'mypage' && (
+            <MyPage user={user} onUserUpdated={setUser} />
+          )}
+          {currentMenu === 'calendar' && <CalendarPage />}
         </main>
       </div>
     </div>

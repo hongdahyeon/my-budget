@@ -1,3 +1,11 @@
+> [!IMPORTANT]
+> **AI 에이전트 작업 시작 가이드**
+> 1. `docs/agent_guide.md`를 읽는다.
+> 2. `docs/work_log.md` 파일을 읽고 지금까지 수행한 항목들을 확인한다.
+> 3. `docs/db_info.md`를 읽고 지금까지의 테이블 정보를 확인한다.
+> 4. `docs/todo_list.md`를 보고 오늘 해야 할 일을 진행하거나, 진행해야 할 일이 없다면 기다린다.
+> 5. 모든 작업이 종료되고 나면, 금일 새롭게 생성된 테이블에 대해 `docs/db_info.md`에 작성하고, 수정된 게 있다면 수정도 진행한다.
+
 # AGENTS.md — 나만의 작은 가게부 (my-budget) 작업 가이드
 
 이 문서는 AI 에이전트(및 협업자)가 **나만의 작은 가게부(my-budget)** 프로젝트를 읽고 수정할 때 지키는 기준 문서입니다.  
@@ -88,3 +96,7 @@ const MENU_ITEMS: MenuItem[] = [
 - `users`: `id`, `user_id` (UNIQUE), `password`, `name`, `role` (`'admin' | 'user'`), `created_at`
 - `entries`: 사용자별 분리(`user_id`)를 고려해 스키마를 유지합니다.
 - DB 초기화 전에는 서버를 종료하고, WAL/SHM/Journal 파일까지 함께 정리합니다.
+
+
+### 3.5 주석 작성
+- 모든 파일을 만들고 나면, 각 파일에 대해서 주석을 통해 기능을 설명합니다.

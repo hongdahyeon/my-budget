@@ -1,0 +1,935 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+type ViewMode = 'month' | 'week';
+type EventCategory = 'budget' | 'schedule';
+type FilterMode = 'all' | EventCategory;
+
+interface CategoryTag {
+  id: number;
+  type: EventCategory;
+  name: string;
+}
+
+interface CalendarEvent {
+  id: number;
+  category: EventCategory;
+  start_date: string; // YYYY-MM-DD
+  end_date: string; // YYYY-MM-DD
+  title: string;
+  amount: number;
+  memo: string;
+  categories: CategoryTag[];
+}
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+const CATEGORY_LABEL: Record<EventCategory, string> = {
+  budget: '가게부',
+  schedule: '일정표',
+};
+
+// Date 객체를 'YYYY-MM-DD' 형식의 문자열 키로 변환
+function formatDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+// 숫자 문자열에 천단위 콤마 적용
+function formatAmountWithCommas(value: string): string {
+  const digits = value.replace(/\D/g, '');
+  if (!digits) return '';
+  return Number(digits).toLocaleString('ko-KR');
+}
+
+// 월별 달력(6주 x 7일 = 42칸)에 표시할 날짜 배열 생성
+function getMonthGridDays(baseDate: Date): Date[] {
+  const year = baseDate.getFullYear();
+  const month = baseDate.getMonth();
+  const firstDay = new Date(year, month, 1);
+  const startOffset = firstDay.getDay();
+  const startDate = new Date(year, month, 1 - startOffset);
+
+  return Array.from({ length: 42 }, (_, idx) => {
+    const d = new Date(startDate);
+    d.setDate(startDate.getDate() + idx);
+    return d;
+  });
+}
+
+// 주별 달력(일~토 = 7칸)에 표시할 날짜 배열 생성
+function getWeekGridDays(baseDate: Date): Date[] {
+  const startOffset = baseDate.getDay();
+  const startDate = new Date(baseDate);
+  startDate.setDate(baseDate.getDate() - startOffset);
+
+  return Array.from({ length: 7 }, (_, idx) => {
+    const d = new Date(startDate);
+    d.setDate(startDate.getDate() + idx);
+    return d;
+  });
+}
+
+// 두 날짜 키 사이의 모든 날짜 키(YYYY-MM-DD) 배열 반환
+function getDateRangeKeys(startKey: string, endKey: string): string[] {
+  const [fromKey, toKey] = startKey <= endKey ? [startKey, endKey] : [endKey, startKey];
+  const [fy, fm, fd] = fromKey.split('-').map(Number);
+  const [ty, tm, td] = toKey.split('-').map(Number);
+
+  const cursor = new Date(fy, fm - 1, fd);
+  const end = new Date(ty, tm - 1, td);
+  const result: string[] = [];
+
+  while (cursor <= end) {
+    result.push(formatDateKey(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return result;
+}
+
+/** 월별/주별 보기, 가게부/일정표 필터, 드래그 범위 선택, 다중 카테고리(Select2 스타일) 및 CRUD API 연동을 제공하는 달력 화면 */
+export function CalendarPage() {
+  const [viewMode, setViewMode] = useState<ViewMode>('month');
+  const [filterMode, setFilterMode] = useState<FilterMode>('all');
+  const [currentDate, setCurrentDate] = useState<Date>(() => new Date());
+
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [allCategories, setAllCategories] = useState<CategoryTag[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  // 날짜 드래그 선택 상태
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStartKey, setDragStartKey] = useState<string | null>(null);
+  const [selectedDates, setSelectedDates] = useState<string[]>(() => [
+    formatDateKey(new Date()),
+  ]);
+
+  // 등록/수정 모달 상태
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [category, setCategory] = useState<EventCategory>('budget');
+  const [modalStartDate, setModalStartDate] = useState('');
+  const [modalEndDate, setModalEndDate] = useState('');
+  const [title, setTitle] = useState('');
+  const [amountInput, setAmountInput] = useState('');
+  const [memo, setMemo] = useState('');
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<number[]>([]);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const todayKey = useMemo(() => formatDateKey(new Date()), []);
+
+  // 전역 mouseup으로 드래그 종료 처리
+  useEffect(() => {
+    if (!isDragging) return;
+    const handleMouseUp = () => {
+      setIsDragging(false);
+      setDragStartKey(null);
+    };
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => window.removeEventListener('mouseup', handleMouseUp);
+  }, [isDragging]);
+
+  const days = useMemo(
+    () =>
+      viewMode === 'month'
+        ? getMonthGridDays(currentDate)
+        : getWeekGridDays(currentDate),
+    [viewMode, currentDate]
+  );
+
+  // 현재 달력 그리드의 시작일~종료일에 맞춰 서버에서 항목 조회
+  const fetchItems = useCallback(async () => {
+    if (days.length === 0) return;
+    const start = formatDateKey(days[0]);
+    const end = formatDateKey(days[days.length - 1]);
+    setLoading(true);
+    try {
+      const res = await fetch(
+        `/api/calendar/items?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+        { credentials: 'include' }
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as { items?: CalendarEvent[] };
+      setEvents(data.items ?? []);
+    } finally {
+      setLoading(false);
+    }
+  }, [days]);
+
+  // 카테고리 목록 조회
+  const fetchCategories = useCallback(async () => {
+    const res = await fetch('/api/calendar/categories', {
+      credentials: 'include',
+    });
+    if (!res.ok) return;
+    const data = (await res.json()) as { categories?: CategoryTag[] };
+    setAllCategories(data.categories ?? []);
+  }, []);
+
+  useEffect(() => {
+    void fetchItems();
+  }, [fetchItems]);
+
+  useEffect(() => {
+    void fetchCategories();
+  }, [fetchCategories]);
+
+  // 현재 필터(전체/가게부/일정표)에 맞는 이벤트 목록
+  const filteredEvents = useMemo(() => {
+    if (filterMode === 'all') return events;
+    return events.filter((ev) => ev.category === filterMode);
+  }, [events, filterMode]);
+
+  // 현재 모달 구분(가게부/일정표)에 해당하는 카테고리 목록
+  const availableCategories = useMemo(
+    () => allCategories.filter((c) => c.type === category),
+    [allCategories, category]
+  );
+
+  const selectedDateSet = useMemo(() => new Set(selectedDates), [selectedDates]);
+
+  const headerLabel = useMemo(() => {
+    const y = currentDate.getFullYear();
+    const m = currentDate.getMonth() + 1;
+    if (viewMode === 'month') {
+      return `${y}년 ${m}월`;
+    }
+    const first = days[0];
+    const last = days[days.length - 1];
+    return `${first.getFullYear()}년 ${first.getMonth() + 1}월 ${first.getDate()}일 ~ ${last.getMonth() + 1}월 ${last.getDate()}일`;
+  }, [currentDate, viewMode, days]);
+
+  // 현재 보기 모드(월별/주별)에 따른 이전·다음 단위 이동
+  const handleMove = (direction: -1 | 1) => {
+    setCurrentDate((prev) => {
+      const next = new Date(prev);
+      if (viewMode === 'month') {
+        next.setMonth(prev.getMonth() + direction);
+      } else {
+        next.setDate(prev.getDate() + direction * 7);
+      }
+      return next;
+    });
+  };
+
+  const handleToday = () => {
+    const now = new Date();
+    setCurrentDate(now);
+    setSelectedDates([formatDateKey(now)]);
+  };
+
+  // 날짜 셀 드래그 시작
+  const handleDateMouseDown = (dateKey: string) => {
+    setIsDragging(true);
+    setDragStartKey(dateKey);
+    setSelectedDates([dateKey]);
+  };
+
+  // 드래그 중 다른 날짜 셀 진입 시 범위 업데이트
+  const handleDateMouseEnter = (dateKey: string) => {
+    if (!isDragging || !dragStartKey) return;
+    setSelectedDates(getDateRangeKeys(dragStartKey, dateKey));
+  };
+
+  // 신규 등록 모달 열기
+  const openCreateModal = () => {
+    if (selectedDates.length === 0) return;
+    setEditingId(null);
+    setCategory(filterMode === 'all' ? 'budget' : filterMode);
+    setModalStartDate(selectedDates[0]);
+    setModalEndDate(selectedDates[selectedDates.length - 1]);
+    setTitle('');
+    setAmountInput('');
+    setMemo('');
+    setSelectedCategoryIds([]);
+    setNewCategoryName('');
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  // 기존 항목 수정 모달 열기
+  const openEditModal = (ev: CalendarEvent) => {
+    setEditingId(ev.id);
+    setCategory(ev.category);
+    setModalStartDate(ev.start_date);
+    setModalEndDate(ev.end_date);
+    setTitle(ev.title);
+    setAmountInput(ev.amount > 0 ? ev.amount.toLocaleString('ko-KR') : '');
+    setMemo(ev.memo);
+    setSelectedCategoryIds(ev.categories.map((c) => c.id));
+    setNewCategoryName('');
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  const closeModal = () => {
+    setModalOpen(false);
+    setEditingId(null);
+    setFormError('');
+  };
+
+  // 구분(가게부/일정표) 변경 시 선택된 카테고리 초기화
+  const handleCategoryTypeChange = (nextType: EventCategory) => {
+    setCategory(nextType);
+    setSelectedCategoryIds([]);
+    setNewCategoryName('');
+    setFormError('');
+  };
+
+  // 다중 카테고리 토글
+  const toggleCategoryId = (id: number) => {
+    setSelectedCategoryIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  // 새 카테고리 추가 후 자동 선택
+  const handleAddCategory = async () => {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    setFormError('');
+
+    const res = await fetch('/api/calendar/categories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ type: category, name: trimmed }),
+    });
+    const data = (await res.json()) as {
+      category?: CategoryTag;
+      error?: string;
+    };
+    if (!res.ok || !data.category) {
+      setFormError(data.error || '카테고리 추가에 실패했습니다.');
+      return;
+    }
+
+    const created = data.category;
+    setAllCategories((prev) =>
+      prev.some((c) => c.id === created.id) ? prev : [...prev, created]
+    );
+    setSelectedCategoryIds((prev) =>
+      prev.includes(created.id) ? prev : [...prev, created.id]
+    );
+    setNewCategoryName('');
+  };
+
+  // 모달 폼 제출 시 신규 등록 또는 수정 API 호출
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError('');
+
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle || !modalStartDate || !modalEndDate) {
+      setFormError('시작일, 종료일, 내용을 모두 입력하세요.');
+      return;
+    }
+
+    const numericAmount = Number(amountInput.replace(/\D/g, '') || '0');
+    if (category === 'budget' && numericAmount <= 0) {
+      setFormError('가게부 항목은 0보다 큰 금액을 입력해야 합니다.');
+      return;
+    }
+
+    const [start_date, end_date] =
+      modalStartDate <= modalEndDate
+        ? [modalStartDate, modalEndDate]
+        : [modalEndDate, modalStartDate];
+
+    setSaving(true);
+    try {
+      const url = editingId
+        ? `/api/calendar/items/${editingId}`
+        : '/api/calendar/items';
+      const method = editingId ? 'PUT' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          category,
+          start_date,
+          end_date,
+          title: trimmedTitle,
+          amount: category === 'budget' ? numericAmount : 0,
+          memo: memo.trim(),
+          categoryIds: selectedCategoryIds,
+        }),
+      });
+
+      const data = (await res.json()) as {
+        item?: CalendarEvent;
+        error?: string;
+      };
+      if (!res.ok || !data.item) {
+        setFormError(data.error || '저장에 실패했습니다.');
+        return;
+      }
+
+      await fetchItems();
+      closeModal();
+    } catch {
+      setFormError('서버와 통신할 수 없습니다.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteEvent = async (id: number) => {
+    const res = await fetch(`/api/calendar/items/${id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      setEvents((prev) => prev.filter((ev) => ev.id !== id));
+    }
+  };
+
+  // 선택된 날짜 범위와 겹치는 이벤트를 중복 없이 1건씩 반환
+  const selectedEvents = useMemo(() => {
+    if (selectedDates.length === 0) return [];
+    const minSelected = selectedDates[0];
+    const maxSelected = selectedDates[selectedDates.length - 1];
+    return filteredEvents.filter(
+      (ev) => ev.start_date <= maxSelected && ev.end_date >= minSelected
+    );
+  }, [selectedDates, filteredEvents]);
+
+  const selectionLabel = useMemo(() => {
+    if (selectedDates.length === 0) return '날짜를 선택하세요';
+    if (selectedDates.length === 1) return selectedDates[0];
+    return `${selectedDates[0]} ~ ${selectedDates[selectedDates.length - 1]} (${selectedDates.length}일)`;
+  }, [selectedDates]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleMove(-1)}
+            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+          >
+            이전
+          </button>
+          <button
+            type="button"
+            onClick={handleToday}
+            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+          >
+            오늘
+          </button>
+          <button
+            type="button"
+            onClick={() => handleMove(1)}
+            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+          >
+            다음
+          </button>
+          <h3 className="ml-2 text-base font-bold">{headerLabel}</h3>
+          {loading && (
+            <span className="text-xs text-slate-400">불러오는 중...</span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* 전체 / 가게부 / 일정표 필터 토글 */}
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800">
+            {(
+              [
+                { key: 'all', label: '전체' },
+                { key: 'budget', label: '가게부' },
+                { key: 'schedule', label: '일정표' },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setFilterMode(item.key)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  filterMode === item.key
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          {/* 월별 / 주별 보기 토글 */}
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => setViewMode('month')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                viewMode === 'month'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              월별
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('week')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                viewMode === 'week'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              주별
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {/* 좌측: 달력 그리드 (드래그 선택 지원) */}
+        <div className="select-none overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 lg:col-span-2">
+          <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60">
+            {WEEKDAYS.map((day, idx) => (
+              <div
+                key={day}
+                className={`py-2.5 text-center text-xs font-semibold ${
+                  idx === 0
+                    ? 'text-rose-500'
+                    : idx === 6
+                      ? 'text-blue-500'
+                      : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {day}
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7">
+            {days.map((date) => {
+              const dateKey = formatDateKey(date);
+              const isCurrentMonth =
+                date.getMonth() === currentDate.getMonth();
+              const isToday = dateKey === todayKey;
+              const isSelected = selectedDateSet.has(dateKey);
+              const dayEvents = filteredEvents.filter(
+                (ev) => dateKey >= ev.start_date && dateKey <= ev.end_date
+              );
+              const dayOfWeek = date.getDay();
+
+              return (
+                <div
+                  key={dateKey}
+                  role="button"
+                  tabIndex={0}
+                  onMouseDown={() => handleDateMouseDown(dateKey)}
+                  onMouseEnter={() => handleDateMouseEnter(dateKey)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedDates([dateKey]);
+                    }
+                  }}
+                  className={`flex cursor-pointer flex-col items-start border-b border-r border-slate-100 p-2 text-left transition dark:border-slate-800 ${
+                    viewMode === 'month' ? 'min-h-24' : 'min-h-48'
+                  } ${
+                    isSelected
+                      ? 'bg-blue-50 ring-1 ring-inset ring-blue-400 dark:bg-blue-950/50 dark:ring-blue-600'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                  } ${
+                    viewMode === 'month' && !isCurrentMonth && !isSelected
+                      ? 'bg-slate-50/60 text-slate-400 dark:bg-slate-950/40 dark:text-slate-600'
+                      : ''
+                  }`}
+                >
+                  <span
+                    className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
+                      isToday
+                        ? 'bg-blue-600 text-white'
+                        : dayOfWeek === 0
+                          ? 'text-rose-500'
+                          : dayOfWeek === 6
+                            ? 'text-blue-500'
+                            : ''
+                    }`}
+                  >
+                    {date.getDate()}
+                  </span>
+
+                  <div className="mt-1.5 w-full space-y-1">
+                    {dayEvents.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className={`truncate rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                          ev.category === 'budget'
+                            ? 'bg-blue-100/80 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300'
+                            : 'bg-violet-100/80 text-violet-700 dark:bg-violet-950/80 dark:text-violet-300'
+                        }`}
+                      >
+                        {ev.title}
+                        {ev.category === 'budget' && ev.amount > 0
+                          ? ` (${ev.amount.toLocaleString('ko-KR')}원)`
+                          : ''}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 우측: 선택된 날짜 목록 패널 및 (+) 등록 버튼 */}
+        <aside className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                선택된 날짜
+              </p>
+              <h4 className="truncate text-sm font-bold">{selectionLabel}</h4>
+            </div>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              disabled={selectedDates.length === 0}
+              title="항목 추가"
+              aria-label="항목 추가"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-base font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              +
+            </button>
+          </div>
+
+          <div className="mt-3 flex-1 space-y-2 overflow-y-auto">
+            {selectedEvents.length === 0 ? (
+              <p className="py-10 text-center text-xs text-slate-400 dark:text-slate-500">
+                등록된 항목이 없습니다.
+                <br />
+                우측 상단 (+) 버튼으로 추가하세요.
+              </p>
+            ) : (
+              selectedEvents.map((ev) => {
+                const dateRangeText =
+                  ev.start_date === ev.end_date
+                    ? ev.start_date
+                    : `${ev.start_date} ~ ${ev.end_date}`;
+
+                return (
+                  <div
+                    key={ev.id}
+                    className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            ev.category === 'budget'
+                              ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/70 dark:text-blue-300'
+                              : 'bg-violet-50 text-violet-600 dark:bg-violet-950/70 dark:text-violet-300'
+                          }`}
+                        >
+                          {CATEGORY_LABEL[ev.category]}
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-400">
+                          {dateRangeText}
+                        </span>
+                      </div>
+                      <p className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                        {ev.title}
+                        {ev.category === 'budget' && ev.amount > 0
+                          ? ` · ${ev.amount.toLocaleString('ko-KR')}원`
+                          : ''}
+                      </p>
+                      {ev.categories.length > 0 && (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {ev.categories.map((cat) => (
+                            <span
+                              key={cat.id}
+                              className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                            >
+                              #{cat.name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {ev.memo && (
+                        <p className="break-words text-slate-500 dark:text-slate-400">
+                          {ev.memo}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* 수정 / 삭제 아이콘 버튼 */}
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(ev)}
+                        title="수정"
+                        aria-label="수정"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-blue-600 dark:hover:bg-slate-800 dark:hover:text-blue-400"
+                      >
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="h-3.5 w-3.5"
+                        >
+                          <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteEvent(ev.id)}
+                        title="삭제"
+                        aria-label="삭제"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800 dark:hover:text-rose-400"
+                      >
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="h-3.5 w-3.5"
+                        >
+                          <path d="M3 6h18" />
+                          <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                          <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <h4 className="text-base font-bold">
+                {editingId ? '항목 수정' : '항목 등록'}
+              </h4>
+              <button
+                type="button"
+                onClick={closeModal}
+                title="닫기"
+                aria-label="닫기"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-4 w-4"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSave(e)} className="space-y-3">
+              {/* 구분 선택 (가게부 / 일정표) */}
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  구분
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { key: 'budget', label: '가게부' },
+                      { key: 'schedule', label: '일정표' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => handleCategoryTypeChange(item.key)}
+                      className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                        category === item.key
+                          ? 'border-blue-600 bg-blue-50 text-blue-600 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-300'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 날짜 범위 직접 선택 (필수) */}
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                    시작일 <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={modalStartDate}
+                    onChange={(e) => setModalStartDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                    종료일 <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={modalEndDate}
+                    onChange={(e) => setModalEndDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  내용 <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={
+                    category === 'budget'
+                      ? '예: 점심 식비, 월급 등'
+                      : '예: 팀 회의, 병원 예약 등'
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+
+              {category === 'budget' && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                    금액 (원) <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={amountInput}
+                    onChange={(e) =>
+                      setAmountInput(formatAmountWithCommas(e.target.value))
+                    }
+                    placeholder="예: 12,000"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+              )}
+
+              {/* Select2 스타일 다중 카테고리 선택 및 추가 (선택) */}
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  카테고리 (선택 · 다중 선택)
+                </label>
+                <div className="space-y-2 rounded-xl border border-slate-200 p-2.5 dark:border-slate-700">
+                  {availableCategories.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {availableCategories.map((cat) => {
+                        const active = selectedCategoryIds.includes(cat.id);
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => toggleCategoryId(cat.id)}
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                              active
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            {active ? `✓ ${cat.name}` : `+ ${cat.name}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleAddCategory();
+                        }
+                      }}
+                      placeholder={`새 ${CATEGORY_LABEL[category]} 카테고리 추가`}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleAddCategory()}
+                      className="shrink-0 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    >
+                      추가
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  메모 (선택)
+                </label>
+                <textarea
+                  rows={2}
+                  value={memo}
+                  onChange={(e) => setMemo(e.target.value)}
+                  placeholder="간단한 메모를 입력하세요"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+
+              {formError && (
+                <p className="text-xs font-medium text-rose-500">{formError}</p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {saving ? '저장 중...' : editingId ? '수정 저장' : '저장'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

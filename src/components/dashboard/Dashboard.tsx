@@ -4,6 +4,7 @@ interface DashboardProps {
   user: AuthUser;
 }
 
+/** 로그인된 사용자의 요약 정보(계정, 권한, DB 상태)를 보여주는 대시보드 화면 */
 export function Dashboard({ user }: DashboardProps) {
   return (
     <section className="space-y-4">

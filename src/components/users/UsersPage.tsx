@@ -9,11 +9,13 @@ interface UserRow {
   created_at: string;
 }
 
+/** 등록된 전체 사용자 목록을 조회하는 관리자(admin) 전용 화면 */
 export function UsersPage() {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
+  // 마운트 시 사용자 목록 API(/api/users) 조회
   useEffect(() => {
     let active = true;
     fetch('/api/users', { credentials: 'include' })
