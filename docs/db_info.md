@@ -4,7 +4,7 @@
 
 ## 1. `users`
 - **설명**: 사용자 계정 정보 저장
-- **주요 컬럼**: `id` (PK), `user_id` (UNIQUE), `password`, `name`, `role` (`'admin' | 'user'`), `created_at`
+- **주요 컬럼**: `id` (PK), `user_id` (UNIQUE), `password`, `name`, `email` (UNIQUE), `role` (`'admin' | 'user'`), `created_at`
 
 ## 2. `calendar_items`
 - **설명**: 달력에 표시되는 가게부 및 일정표 항목 통합 저장
@@ -19,3 +19,8 @@
 ## 4. `calendar_item_categories`
 - **설명**: `calendar_items`와 `calendar_categories` 간의 다대다(N:M) 매핑
 - **주요 컬럼**: `item_id` (PK, FK → `calendar_items.id` ON DELETE CASCADE), `category_id` (PK, FK → `calendar_categories.id` ON DELETE CASCADE)
+
+## 5. `my_diary`
+- **설명**: 나의 다이어리(일기) 항목 저장
+- **주요 컬럼**: `id` (PK), `user_id`, `diary_date`, `title`, `content`, `category`, `image_path` (`/upload-images/*`), `created_at`, `updated_at`
+- **제약조건**: `UNIQUE (user_id, diary_date)`

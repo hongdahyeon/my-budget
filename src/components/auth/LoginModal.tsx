@@ -23,6 +23,10 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
   const [idCheckedOk, setIdCheckedOk] = useState(false);
   const [checkingId, setCheckingId] = useState(false);
   const [regName, setRegName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [emailCheckMessage, setEmailCheckMessage] = useState('');
+  const [emailCheckedOk, setEmailCheckedOk] = useState(false);
+  const [checkingEmail, setCheckingEmail] = useState(false);
   const [regRole, setRegRole] = useState<UserRole>('user');
   const [regPassword, setRegPassword] = useState('');
   const [regPasswordConfirm, setRegPasswordConfirm] = useState('');
@@ -45,6 +49,9 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
     setIdCheckedOk(false);
     setRegUserId('');
     setRegName('');
+    setRegEmail('');
+    setEmailCheckMessage('');
+    setEmailCheckedOk(false);
     setRegRole('user');
     setRegPassword('');
     setRegPasswordConfirm('');
@@ -84,6 +91,42 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
       setRegisterError('서버와 통신할 수 없습니다.');
     } finally {
       setCheckingId(false);
+    }
+  }
+
+  // 이메일 중복 확인 API 호출
+  async function handleCheckDuplicateEmail() {
+    const trimmed = regEmail.trim().toLowerCase();
+    setRegisterError('');
+    setEmailCheckMessage('');
+    setEmailCheckedOk(false);
+
+    if (!trimmed || !trimmed.includes('@')) {
+      setRegisterError('올바른 이메일을 입력하세요.');
+      return;
+    }
+
+    setCheckingEmail(true);
+    try {
+      const res = await fetch(
+        `/api/auth/check-email?email=${encodeURIComponent(trimmed)}`,
+        { credentials: 'include' }
+      );
+      const data = (await res.json()) as AuthResponse;
+      if (!res.ok) {
+        setRegisterError(data.error || '이메일 중복 확인에 실패했습니다.');
+        return;
+      }
+      if (data.available) {
+        setEmailCheckedOk(true);
+        setEmailCheckMessage('사용 가능한 이메일입니다.');
+      } else {
+        setRegisterError('이미 사용 중인 이메일입니다.');
+      }
+    } catch {
+      setRegisterError('서버와 통신할 수 없습니다.');
+    } finally {
+      setCheckingEmail(false);
     }
   }
 
@@ -130,13 +173,18 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
 
     const trimmedId = regUserId.trim();
     const trimmedName = regName.trim();
+    const trimmedEmail = regEmail.trim().toLowerCase();
 
-    if (!trimmedId || !trimmedName || !regPassword) {
-      setRegisterError('아이디, 이름, 비밀번호를 모두 입력하세요.');
+    if (!trimmedId || !trimmedName || !trimmedEmail || !regPassword) {
+      setRegisterError('아이디, 이름, 이메일, 비밀번호를 모두 입력하세요.');
       return;
     }
     if (!idCheckedOk) {
       setRegisterError('아이디 중복확인을 먼저 진행하세요.');
+      return;
+    }
+    if (!emailCheckedOk) {
+      setRegisterError('이메일 중복확인을 먼저 진행하세요.');
       return;
     }
     if (regPassword.length < 4) {
@@ -157,6 +205,7 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
         body: JSON.stringify({
           user_id: trimmedId,
           name: trimmedName,
+          email: trimmedEmail,
           password: regPassword,
           role: regRole,
         }),
@@ -353,6 +402,43 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
                   placeholder="이름"
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="reg-email"
+                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  이메일
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="reg-email"
+                    type="email"
+                    required
+                    value={regEmail}
+                    onChange={(e) => {
+                      setRegEmail(e.target.value);
+                      setEmailCheckedOk(false);
+                      setEmailCheckMessage('');
+                    }}
+                    placeholder="example@my-budget.com"
+                    className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    disabled={checkingEmail}
+                    onClick={() => void handleCheckDuplicateEmail()}
+                    className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    {checkingEmail ? '확인 중' : '중복확인'}
+                  </button>
+                </div>
+                {emailCheckMessage && (
+                  <p className="mt-1 text-xs text-emerald-600 dark:text-emerald-400">
+                    {emailCheckMessage}
+                  </p>
+                )}
               </div>
 
               <div>

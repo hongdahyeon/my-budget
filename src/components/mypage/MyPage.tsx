@@ -28,6 +28,10 @@ function getTodayDateKey(): string {
 export function MyPage({ user, onUserUpdated }: MyPageProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState(user.name);
+  const [editEmail, setEditEmail] = useState(user.email || '');
+  const [emailCheckedOk, setEmailCheckedOk] = useState(true);
+  const [emailCheckMessage, setEmailCheckMessage] = useState('');
+  const [checkingEmail, setCheckingEmail] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
@@ -75,16 +79,64 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
 
   const openEditModal = () => {
     setEditName(user.name);
+    setEditEmail(user.email || `${user.user_id}@my-budget.com`);
+    setEmailCheckedOk(true);
+    setEmailCheckMessage('');
     setSaveError('');
     setEditOpen(true);
   };
 
-  // 이름 수정 모달 저장 처리
+  // 이메일 중복 확인 API 호출
+  const handleCheckDuplicateEmail = async () => {
+    const trimmed = editEmail.trim().toLowerCase();
+    setSaveError('');
+    setEmailCheckMessage('');
+    setEmailCheckedOk(false);
+
+    if (!trimmed || !trimmed.includes('@')) {
+      setSaveError('올바른 이메일을 입력하세요.');
+      return;
+    }
+
+    setCheckingEmail(true);
+    try {
+      const res = await fetch(
+        `/api/auth/check-email?email=${encodeURIComponent(trimmed)}`,
+        { credentials: 'include' }
+      );
+      const data = (await res.json()) as { available?: boolean; error?: string };
+      if (!res.ok) {
+        setSaveError(data.error || '이메일 중복 확인에 실패했습니다.');
+        return;
+      }
+      if (data.available) {
+        setEmailCheckedOk(true);
+        setEmailCheckMessage('사용 가능한 이메일입니다.');
+      } else {
+        setSaveError('이미 사용 중인 이메일입니다.');
+      }
+    } catch {
+      setSaveError('서버와 통신할 수 없습니다.');
+    } finally {
+      setCheckingEmail(false);
+    }
+  };
+
+  // 이름 및 이메일 수정 모달 저장 처리
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = editName.trim();
+    const trimmedEmail = editEmail.trim().toLowerCase();
     if (!trimmed) {
       setSaveError('이름을 입력하세요.');
+      return;
+    }
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setSaveError('올바른 이메일을 입력하세요.');
+      return;
+    }
+    if (!emailCheckedOk) {
+      setSaveError('이메일 중복확인을 먼저 진행하세요.');
       return;
     }
 
@@ -95,7 +147,7 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ name: trimmed }),
+        body: JSON.stringify({ name: trimmed, email: trimmedEmail }),
       });
       const data = (await res.json()) as { user?: AuthUser; error?: string };
       if (!res.ok || !data.user) {
@@ -170,6 +222,10 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
             <div className="flex items-center justify-between px-6 py-4">
               <dt className="text-slate-500 dark:text-slate-400">아이디</dt>
               <dd className="font-medium">{user.user_id}</dd>
+            </div>
+            <div className="flex items-center justify-between px-6 py-4">
+              <dt className="text-slate-500 dark:text-slate-400">이메일</dt>
+              <dd className="font-medium">{user.email}</dd>
             </div>
             <div className="flex items-center justify-between px-6 py-4">
               <dt className="text-slate-500 dark:text-slate-400">권한</dt>
@@ -317,6 +373,42 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
                   placeholder="이름을 입력하세요"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
                 />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  이메일
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    required
+                    value={editEmail}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEditEmail(val);
+                      const isSame =
+                        val.trim().toLowerCase() === (user.email || '').toLowerCase();
+                      setEmailCheckedOk(isSame);
+                      setEmailCheckMessage('');
+                    }}
+                    placeholder="example@my-budget.com"
+                    className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                  <button
+                    type="button"
+                    disabled={checkingEmail}
+                    onClick={() => void handleCheckDuplicateEmail()}
+                    className="shrink-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    {checkingEmail ? '확인 중' : '중복확인'}
+                  </button>
+                </div>
+                {emailCheckMessage && (
+                  <p className="mt-1 text-xs text-emerald-600 dark:text-emerald-400">
+                    {emailCheckMessage}
+                  </p>
+                )}
               </div>
 
               {saveError && (
