@@ -28,7 +28,7 @@ my-budget/
 ├── server/
 │   ├── db.ts                      # node:sqlite (DatabaseSync) 연결 및 테이블 초기화
 │   ├── auth.ts                    # 비밀번호 해싱, 토큰 서명/검증, 미들웨어, /api/auth/*
-│   └── index.ts                   # Express 진입점, /api/health, /api/users, /api/entries, dist 서빙
+│   └── index.ts                   # Express 진입점, /api/health, /api/users, dist 서빙
 └── src/
     ├── main.tsx
     ├── index.css                  # Tailwind v4 + .dark 클래스 기반 다크모드
@@ -41,8 +41,6 @@ my-budget/
         │   └── LoginModal.tsx     # 로그인 / 회원가입 모달
         ├── dashboard/
         │   └── Dashboard.tsx      # 대시보드 화면
-        ├── entries/
-        │   └── EntriesPage.tsx    # 입출금 관리 화면
         └── users/
             └── UsersPage.tsx      # 사용자 관리 화면 (admin 전용)
 ```
@@ -67,7 +65,6 @@ my-budget/
 // src/App.tsx 예시
 const MENU_ITEMS: MenuItem[] = [
   { key: 'dashboard', label: '대시보드', section: '메인' },
-  { key: 'entries', label: '입출금 관리', section: '가게부' },
   { key: 'users', label: '사용자 관리', section: '관리', adminOnly: true },
   // 새 메뉴 추가 시 여기에 항목만 추가
 ];
@@ -78,7 +75,7 @@ const MENU_ITEMS: MenuItem[] = [
 ## 3. 추가로 필요한 운영·품질 규칙
 
 ### 3.1 서버/API 규약
-- **`server/index.ts`**: Express 앱 생성, 미들웨어 부착, `/api/health`, `/api/users`, `/api/entries` 라우트 등록, `NODE_ENV=production` 시 `dist/` 정적 서빙을 담당합니다.
+- **`server/index.ts`**: Express 앱 생성, 미들웨어 부착, `/api/health`, `/api/users`, `/api/calendar` 라우트 등록, `NODE_ENV=production` 시 `dist/` 정적 서빙을 담당합니다.
 - **`server/auth.ts`**: `scryptSync` + `timingSafeEqual` 해싱, HMAC-SHA256 세션 토큰, `HttpOnly` 쿠키, `attachUser` / `requireAuth` / `requireRole`을 담당합니다.
 - 비밀번호 해시(`password`)는 절대 API 응답에 포함하지 않습니다.
 
@@ -94,7 +91,6 @@ const MENU_ITEMS: MenuItem[] = [
 
 ### 3.4 DB 스키마 & 초기화 원칙
 - `users`: `id`, `user_id` (UNIQUE), `password`, `name`, `role` (`'admin' | 'user'`), `created_at`
-- `entries`: 사용자별 분리(`user_id`)를 고려해 스키마를 유지합니다.
 - DB 초기화 전에는 서버를 종료하고, WAL/SHM/Journal 파일까지 함께 정리합니다.
 
 
