@@ -17,6 +17,7 @@ db.exec(`
     user_id TEXT NOT NULL UNIQUE,
     password TEXT NOT NULL,
     name TEXT NOT NULL,
+    email TEXT NOT NULL DEFAULT '',
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
@@ -56,4 +57,28 @@ db.exec(`
     FOREIGN KEY (item_id) REFERENCES calendar_items (id) ON DELETE CASCADE,
     FOREIGN KEY (category_id) REFERENCES calendar_categories (id) ON DELETE CASCADE
   );
+
+  -- 나의 다이어리(일기) 항목을 저장하는 테이블
+  CREATE TABLE IF NOT EXISTS my_diary (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    diary_date TEXT NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    image_path TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    UNIQUE (user_id, diary_date)
+  );
 `);
+
+// 기존 users 테이블에 email 컬럼이 없으면 추가하고 {user_id}@my-budget.com 으로 마이그레이션
+const userColumns = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+if (!userColumns.some((col) => col.name === 'email')) {
+  db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';");
+}
+db.exec(
+  "UPDATE users SET email = user_id || '@my-budget.com' WHERE email = '' OR email IS NULL;"
+);
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users (email);');

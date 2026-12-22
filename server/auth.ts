@@ -7,6 +7,7 @@ export type UserRole = 'admin' | 'user';
 export interface SessionUser {
   user_id: string;
   name: string;
+  email: string;
   role: UserRole;
 }
 
@@ -132,24 +133,48 @@ authRouter.get('/check-id', (req: Request, res: Response) => {
 });
 
 /**
+ * [GET /api/auth/check-email?email=...] 이메일 중복확인 API
+ * - 회원가입 모달 및 마이페이지 이메일 수정 시 호출합니다.
+ */
+authRouter.get('/check-email', (req: AuthRequest, res: Response) => {
+  const email = String(req.query.email ?? '').trim().toLowerCase();
+  if (!email) {
+    res.status(400).json({ available: false, error: '이메일을 입력하세요.' });
+    return;
+  }
+  const existing = req.user
+    ? db
+        .prepare('SELECT id FROM users WHERE LOWER(email) = ? AND user_id != ?')
+        .get(email, req.user.user_id)
+    : db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(email);
+  res.json({ available: !existing });
+});
+
+/**
  * [POST /api/auth/register] 회원가입 API
  * - Body: { user_id, name, password, role }
  * - role은 'admin' 또는 'user'만 허용 (기본 'user')
  */
 authRouter.post('/register', (req: Request, res: Response) => {
-  const { user_id, name, password, role } = req.body as {
+  const { user_id, name, email, password, role } = req.body as {
     user_id?: string;
     name?: string;
+    email?: string;
     password?: string;
     role?: UserRole;
   };
 
   const trimmedId = user_id?.trim() ?? '';
   const trimmedName = name?.trim() ?? '';
+  const trimmedEmail = email?.trim().toLowerCase() ?? '';
   const resolvedRole: UserRole = role === 'admin' ? 'admin' : 'user';
 
-  if (!trimmedId || !trimmedName || !password) {
-    res.status(400).json({ error: '아이디, 이름, 비밀번호를 모두 입력하세요.' });
+  if (!trimmedId || !trimmedName || !trimmedEmail || !password) {
+    res.status(400).json({ error: '아이디, 이름, 이메일, 비밀번호를 모두 입력하세요.' });
+    return;
+  }
+  if (!trimmedEmail.includes('@')) {
+    res.status(400).json({ error: '올바른 이메일 형식을 입력하세요.' });
     return;
   }
   if (password.length < 4) {
@@ -163,13 +188,22 @@ authRouter.post('/register', (req: Request, res: Response) => {
     return;
   }
 
+  const existingEmail = db
+    .prepare('SELECT id FROM users WHERE LOWER(email) = ?')
+    .get(trimmedEmail);
+  if (existingEmail) {
+    res.status(409).json({ error: '이미 사용 중인 이메일입니다.' });
+    return;
+  }
+
   db.prepare(
-    'INSERT INTO users (user_id, password, name, role) VALUES (?, ?, ?, ?)'
-  ).run(trimmedId, hashPassword(password), trimmedName, resolvedRole);
+    'INSERT INTO users (user_id, password, name, email, role) VALUES (?, ?, ?, ?, ?)'
+  ).run(trimmedId, hashPassword(password), trimmedName, trimmedEmail, resolvedRole);
 
   const sessionUser: SessionUser = {
     user_id: trimmedId,
     name: trimmedName,
+    email: trimmedEmail,
     role: resolvedRole,
   };
   setSessionCookie(res, sessionUser);
@@ -190,9 +224,9 @@ authRouter.post('/login', (req: Request, res: Response) => {
   }
 
   const row = db
-    .prepare('SELECT user_id, password, name, role FROM users WHERE user_id = ?')
+    .prepare('SELECT user_id, password, name, email, role FROM users WHERE user_id = ?')
     .get(trimmedId) as
-    | { user_id: string; password: string; name: string; role: UserRole }
+    | { user_id: string; password: string; name: string; email: string; role: UserRole }
     | undefined;
 
   if (!row || !verifyPassword(password, row.password)) {
@@ -203,6 +237,7 @@ authRouter.post('/login', (req: Request, res: Response) => {
   const sessionUser: SessionUser = {
     user_id: row.user_id,
     name: row.name,
+    email: row.email || `${row.user_id}@my-budget.com`,
     role: row.role,
   };
   setSessionCookie(res, sessionUser);
@@ -214,32 +249,41 @@ authRouter.get('/me', (req: AuthRequest, res: Response) => {
   res.json({ user: req.user ?? null });
 });
 
-/** [PATCH /api/auth/me] 현재 로그인 사용자 이름 수정 API */
+/** [PATCH /api/auth/me] 현재 로그인 사용자 이름 및 이메일 수정 API */
 authRouter.patch('/me', requireAuth, (req: AuthRequest, res: Response) => {
-  const { name } = req.body as { name?: string };
+  const { name, email } = req.body as { name?: string; email?: string };
   const trimmedName = (name ?? '').trim();
+  const trimmedEmail = (email ?? '').trim().toLowerCase();
   if (!trimmedName) {
     res.status(400).json({ error: '이름을 입력하세요.' });
     return;
   }
+  if (!trimmedEmail || !trimmedEmail.includes('@')) {
+    res.status(400).json({ error: '올바른 이메일을 입력하세요.' });
+    return;
+  }
 
-  db.prepare('UPDATE users SET name = ? WHERE user_id = ?').run(
+  const existingEmail = db
+    .prepare('SELECT id FROM users WHERE LOWER(email) = ? AND user_id != ?')
+    .get(trimmedEmail, req.user!.user_id);
+  if (existingEmail) {
+    res.status(409).json({ error: '이미 사용 중인 이메일입니다.' });
+    return;
+  }
+
+  db.prepare('UPDATE users SET name = ?, email = ? WHERE user_id = ?').run(
     trimmedName,
+    trimmedEmail,
     req.user!.user_id
   );
 
   const updatedUser: SessionUser = {
     user_id: req.user!.user_id,
     name: trimmedName,
+    email: trimmedEmail,
     role: req.user!.role,
   };
-  const token = signToken(updatedUser);
-  res.cookie(COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
+  setSessionCookie(res, updatedUser);
 
   res.json({ user: updatedUser });
 });

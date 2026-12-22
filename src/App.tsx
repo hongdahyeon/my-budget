@@ -2,46 +2,32 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { LoginModal } from './components/auth/LoginModal';
 import { CalendarPage } from './components/calendar/CalendarPage';
 import { Dashboard } from './components/dashboard/Dashboard';
-import { EntriesPage } from './components/entries/EntriesPage';
 import { MyPage } from './components/mypage/MyPage';
 import { UsersPage } from './components/users/UsersPage';
 import type { AuthUser, UserRole } from './types/auth/auth.types';
 
-type MenuKey = 'dashboard' | 'entries' | 'users' | 'mypage' | 'calendar';
-
-interface MenuItem {
-  key: MenuKey;
-  label: string;
-  section: string;
-  adminOnly?: boolean;
-}
-
-// 사이드바 메뉴에 노출되는 기본 항목 목록 (마이페이지·달력은 별도 영역에서 진입)
-const MENU_ITEMS: MenuItem[] = [
-  { key: 'dashboard', label: '대시보드', section: '메인' },
-  { key: 'entries', label: '입출금 관리', section: '가게부' },
-  { key: 'users', label: '사용자 관리', section: '관리', adminOnly: true },
-];
+type MenuKey = 'dashboard' | 'users' | 'mypage' | 'calendar';
 
 // 메뉴 키별 헤더 타이틀 매핑 상수
 const MENU_TITLES: Record<MenuKey, string> = {
   dashboard: '대시보드',
-  entries: '입출금 관리',
   users: '사용자 관리',
   mypage: '마이페이지',
-  calendar: '달력',
+  calendar: '캘린더',
 };
 
 const HEALTH_POLL_INTERVAL_MS = 60_000;
 
-/** 앱 전체 레이아웃 셸, 인증 분기, 메뉴/헤더 전환을 담당하는 루트 컴포넌트 */
+/** 앱 전체 레이아웃 셸, 인증 분기, 상단 헤더 아이콘 메뉴 전환을 담당하는 루트 컴포넌트 */
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [checking, setChecking] = useState(true);
   const [activeMenu, setActiveMenu] = useState<MenuKey>('dashboard');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [dark, setDark] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [adminMenuOpen, setAdminMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -135,167 +121,227 @@ export default function App() {
     );
   }
 
-  // 권한 및 특수 화면(mypage, calendar)을 고려한 현재 활성 메뉴·제목 계산
   const isAdmin = (user.role as UserRole) === 'admin';
-  const visibleMenus = MENU_ITEMS.filter((item) => !item.adminOnly || isAdmin);
-  const sections = Array.from(new Set(visibleMenus.map((m) => m.section)));
   const currentMenu: MenuKey =
-    activeMenu === 'mypage' ||
-    activeMenu === 'calendar' ||
-    visibleMenus.some((m) => m.key === activeMenu)
-      ? activeMenu
-      : 'dashboard';
+    activeMenu === 'users' && !isAdmin ? 'dashboard' : activeMenu;
   const currentTitle = MENU_TITLES[currentMenu];
 
-  return (
-    <div className="flex h-svh overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <aside
-        className={`flex flex-col border-r border-slate-200 bg-white transition-all duration-200 dark:border-slate-800 dark:bg-slate-900 ${
-          sidebarOpen ? 'w-64' : 'w-20'
-        }`}
-      >
-        <div className="flex h-16 items-center gap-3 border-b border-slate-200 px-4 dark:border-slate-800">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white">
-            B
-          </div>
-          {sidebarOpen && (
-            <span className="truncate text-base font-bold text-blue-600 dark:text-blue-400">
-              My Budget
-            </span>
-          )}
-        </div>
+  const iconBtnClass = (active: boolean) =>
+    `rounded-lg border p-1.5 transition ${
+      active
+        ? 'border-blue-600 bg-blue-50 text-blue-600 dark:border-blue-500 dark:bg-blue-950/70 dark:text-blue-400'
+        : 'border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+    }`;
 
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
+  return (
+    <div className="flex h-svh flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <header className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-4">
           <button
             type="button"
-            onClick={() => setActiveMenu('mypage')}
-            title="마이페이지로 이동"
-            className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1 text-left transition hover:bg-slate-100 dark:hover:bg-slate-800 ${
-              sidebarOpen ? '' : 'justify-center'
-            }`}
+            onClick={() => setActiveMenu('dashboard')}
+            title="메인 화면으로 이동"
+            className="flex items-center gap-2.5 rounded-xl px-1.5 py-1 transition hover:bg-slate-100 dark:hover:bg-slate-800"
           >
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-600 dark:bg-blue-950 dark:text-blue-400">
-              {user.name.slice(0, 1)}
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white">
+              B
             </div>
-            {sidebarOpen && (
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{user.name}</p>
-                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                  {user.user_id} · {user.role}
-                </p>
-              </div>
-            )}
+            <span className="text-base font-bold text-blue-600 dark:text-blue-400">
+              My Budget
+            </span>
           </button>
-          {sidebarOpen && (
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              title="로그아웃"
-              aria-label="로그아웃"
-              className="ml-1 shrink-0 rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800 dark:hover:text-rose-400"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-4 w-4"
-              >
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" x2="9" y1="12" y2="12" />
-              </svg>
-            </button>
-          )}
+          <span className="hidden h-4 w-px bg-slate-200 sm:inline-block dark:bg-slate-700" />
+          <h2 className="hidden text-base font-bold sm:inline-block">{currentTitle}</h2>
         </div>
 
-        <nav className="flex-1 space-y-5 overflow-y-auto p-3">
-          {sections.map((section) => (
-            <div key={section}>
-              {sidebarOpen && (
-                <p className="mb-1.5 px-3 text-[11px] font-semibold text-slate-400">
-                  {section}
-                </p>
-              )}
-              <div className="space-y-1">
-                {visibleMenus
-                  .filter((m) => m.section === section)
-                  .map((item) => {
-                    const active = currentMenu === item.key;
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => setActiveMenu(item.key)}
-                        className={`flex w-full items-center rounded-lg px-3 py-2 text-sm transition ${
-                          sidebarOpen ? 'justify-start' : 'justify-center'
-                        } ${
-                          active
-                            ? 'bg-blue-50 font-semibold text-blue-600 dark:bg-blue-950/70 dark:text-blue-400'
-                            : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <span className="truncate">
-                          {sidebarOpen ? item.label : item.label.slice(0, 1)}
-                        </span>
-                      </button>
-                    );
-                  })}
-              </div>
-            </div>
-          ))}
-        </nav>
-
-        <div className="border-t border-slate-200 p-3 dark:border-slate-800">
+        <div className="relative flex items-center gap-2">
           <button
             type="button"
             onClick={() => void checkHealth()}
             title="클릭 시 즉시 확인 · 1분 주기로 /api/health 상태 확인"
-            className={`flex w-full items-center justify-center rounded-lg py-2 text-xs font-semibold transition ${
+            className={`hidden rounded-full px-2.5 py-1 text-[11px] font-semibold transition sm:inline-flex ${
               connected
                 ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-400'
                 : 'bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-400'
             }`}
           >
-            {sidebarOpen
-              ? connected
-                ? 'Connected'
-                : 'Disconnected'
-              : connected
-                ? 'OK'
-                : 'ERR'}
+            {connected ? 'Connected' : 'Disconnected'}
           </button>
-        </div>
-      </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen((v) => !v)}
-              aria-label="사이드바 토글"
-              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          {/* 달력 (캘린더) */}
+          <button
+            type="button"
+            onClick={() => setActiveMenu('calendar')}
+            title="캘린더"
+            aria-label="캘린더"
+            className={iconBtnClass(currentMenu === 'calendar')}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4 w-4"
             >
-              ☰
-            </button>
-            <h2 className="text-lg font-bold">{currentTitle}</h2>
-          </div>
+              <rect width="18" height="18" x="3" y="4" rx="2" ry="2" />
+              <line x1="16" x2="16" y1="2" y2="6" />
+              <line x1="8" x2="8" y1="2" y2="6" />
+              <line x1="3" x2="21" y1="10" y2="10" />
+            </svg>
+          </button>
 
-          <div className="flex items-center gap-2.5">
+          {/* 알림 */}
+          <button
+            type="button"
+            onClick={() => {
+              setNotifOpen((v) => !v);
+              setAdminMenuOpen(false);
+            }}
+            title="알림"
+            aria-label="알림"
+            className={iconBtnClass(notifOpen)}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4 w-4"
+            >
+              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+            </svg>
+          </button>
+
+          {notifOpen && (
+            <div className="absolute right-0 top-11 z-40 w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+              <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
+                <span className="text-xs font-bold">알림</span>
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen(false)}
+                  className="text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                >
+                  닫기
+                </button>
+              </div>
+              <p className="py-4 text-center text-xs text-slate-400 dark:text-slate-500">
+                새로운 알림이 없습니다.
+              </p>
+            </div>
+          )}
+
+          {/* 다크모드 전환 */}
+          <button
+            type="button"
+            onClick={() => setDark((d) => !d)}
+            title={dark ? '라이트 모드로 전환' : '다크 모드로 전환'}
+            aria-label={dark ? '라이트 모드로 전환' : '다크 모드로 전환'}
+            className={iconBtnClass(false)}
+          >
+            {dark ? (
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+              >
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2" />
+                <path d="M12 20v2" />
+                <path d="m4.93 4.93 1.41 1.41" />
+                <path d="m17.66 17.66 1.41 1.41" />
+                <path d="M2 12h2" />
+                <path d="M20 12h2" />
+                <path d="m6.34 17.66-1.41 1.41" />
+                <path d="m19.07 4.93-1.41 1.41" />
+              </svg>
+            ) : (
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+              >
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+            )}
+          </button>
+
+          {/* 관리자 설정 드롭다운 */}
+          {isAdmin && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminMenuOpen((v) => !v);
+                  setNotifOpen(false);
+                }}
+                title="관리자 설정"
+                aria-label="관리자 설정"
+                className={iconBtnClass(adminMenuOpen || currentMenu === 'users')}
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-4 w-4"
+                >
+                  <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+              {adminMenuOpen && (
+                <div className="absolute right-0 top-11 z-40 w-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveMenu('users');
+                      setAdminMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
+                      currentMenu === 'users'
+                        ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/70 dark:text-blue-400'
+                        : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    사용자 관리
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 내 프로필 (마이페이지 드롭다운) */}
+          <div className="relative">
             <button
               type="button"
-              onClick={() => setActiveMenu('calendar')}
-              title="달력"
-              aria-label="달력"
-              className={`rounded-lg border p-1.5 transition ${
-                currentMenu === 'calendar'
-                  ? 'border-blue-600 bg-blue-50 text-blue-600 dark:border-blue-500 dark:bg-blue-950/70 dark:text-blue-400'
-                  : 'border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
+              onClick={() => {
+                setProfileMenuOpen((v) => !v);
+                setNotifOpen(false);
+                setAdminMenuOpen(false);
+              }}
+              title={`내 프로필 (${user.name})`}
+              aria-label="내 프로필"
+              className={iconBtnClass(profileMenuOpen || currentMenu === 'mypage')}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -307,68 +353,70 @@ export default function App() {
                 strokeLinejoin="round"
                 className="h-4 w-4"
               >
-                <rect width="18" height="18" x="3" y="4" rx="2" ry="2" />
-                <line x1="16" x2="16" y1="2" y2="6" />
-                <line x1="8" x2="8" y1="2" y2="6" />
-                <line x1="3" x2="21" y1="10" y2="10" />
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
               </svg>
             </button>
-            <button
-              type="button"
-              onClick={() => setDark((d) => !d)}
-              title={dark ? '라이트 모드로 전환' : '다크 모드로 전환'}
-              aria-label={dark ? '라이트 모드로 전환' : '다크 모드로 전환'}
-              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              {dark ? (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-4 w-4"
+            {profileMenuOpen && (
+              <div className="absolute right-0 top-11 z-40 w-48 rounded-xl border border-slate-200 bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                <div className="mb-1.5 border-b border-slate-100 px-2.5 pb-2 pt-1 dark:border-slate-800">
+                  <p className="truncate text-xs font-bold">{user.name}</p>
+                  <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                    {user.email}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveMenu('mypage');
+                    setProfileMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
+                    currentMenu === 'mypage'
+                      ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/70 dark:text-blue-400'
+                      : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
+                  }`}
                 >
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2" />
-                  <path d="M12 20v2" />
-                  <path d="m4.93 4.93 1.41 1.41" />
-                  <path d="m17.66 17.66 1.41 1.41" />
-                  <path d="M2 12h2" />
-                  <path d="M20 12h2" />
-                  <path d="m6.34 17.66-1.41 1.41" />
-                  <path d="m19.07 4.93-1.41 1.41" />
-                </svg>
-              ) : (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-4 w-4"
-                >
-                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-                </svg>
-              )}
-            </button>
+                  마이페이지 이동
+                </button>
+              </div>
+            )}
           </div>
-        </header>
 
-        <main className="flex-1 overflow-y-auto p-6">
-          {currentMenu === 'dashboard' && <Dashboard user={user} />}
-          {currentMenu === 'entries' && <EntriesPage user={user} />}
-          {currentMenu === 'users' && isAdmin && <UsersPage />}
-          {currentMenu === 'mypage' && (
-            <MyPage user={user} onUserUpdated={setUser} />
-          )}
-          {currentMenu === 'calendar' && <CalendarPage />}
-        </main>
-      </div>
+          {/* 로그아웃 */}
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            title="로그아웃"
+            aria-label="로그아웃"
+            className="rounded-lg border border-slate-200 p-1.5 text-slate-600 transition hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4 w-4"
+            >
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" x2="9" y1="12" y2="12" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <main className="flex-1 overflow-y-auto p-6">
+        {currentMenu === 'dashboard' && <Dashboard user={user} />}
+        {currentMenu === 'users' && isAdmin && <UsersPage />}
+        {currentMenu === 'mypage' && (
+          <MyPage user={user} onUserUpdated={setUser} />
+        )}
+        {currentMenu === 'calendar' && <CalendarPage />}
+      </main>
     </div>
   );
 }

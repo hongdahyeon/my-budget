@@ -13,8 +13,12 @@ import {
 const app = express();
 const PORT = Number(process.env.PORT || 8083);
 
-app.use(express.json());
+app.use(express.json({ limit: '15mb' }));
 app.use(attachUser);
+
+const uploadDir = path.resolve(process.cwd(), 'upload-images');
+fs.mkdirSync(uploadDir, { recursive: true });
+app.use('/upload-images', express.static(uploadDir));
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'my-budget' });
@@ -435,6 +439,118 @@ app.delete(
     const id = Number(req.params.id);
     const info = db
       .prepare('DELETE FROM calendar_items WHERE id = ? AND user_id = ?')
+      .run(id, req.user!.user_id);
+    res.json({ deleted: info.changes > 0 });
+  }
+);
+
+// ===================== 나의 다이어리 (my_diary) API =====================
+
+function saveBase64Image(imageBase64: string, imageName?: string): string {
+  const match = imageBase64.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+  if (!match) return '';
+  const ext = match[1] === 'jpeg' ? 'jpg' : match[1].replace(/[^a-zA-Z0-9]/g, '');
+  const safeBase = (imageName || 'diary')
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 30);
+  const fileName = `${Date.now()}-${safeBase || 'img'}.${ext || 'png'}`;
+  const filePath = path.join(uploadDir, fileName);
+  fs.writeFileSync(filePath, Buffer.from(match[2], 'base64'));
+  return `/upload-images/${fileName}`;
+}
+
+app.get(
+  '/api/diary',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const start = String(req.query.start ?? '0000-01-01');
+    const end = String(req.query.end ?? '9999-12-31');
+    const rows = db
+      .prepare(
+        `SELECT id, diary_date, title, content, category, image_path, created_at, updated_at
+         FROM my_diary
+         WHERE user_id = ? AND diary_date >= ? AND diary_date <= ?
+         ORDER BY diary_date ASC`
+      )
+      .all(req.user!.user_id, start, end);
+    res.json({ items: rows });
+  }
+);
+
+app.post(
+  '/api/diary',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const {
+      diary_date,
+      title,
+      content = '',
+      category = '',
+      imageBase64,
+      imageName,
+      image_path = '',
+    } = req.body as {
+      diary_date?: string;
+      title?: string;
+      content?: string;
+      category?: string;
+      imageBase64?: string;
+      imageName?: string;
+      image_path?: string;
+    };
+
+    const trimmedTitle = (title ?? '').trim();
+    if (!diary_date || !trimmedTitle) {
+      res.status(400).json({ error: '날짜와 제목을 입력하세요.' });
+      return;
+    }
+
+    let resolvedImagePath = image_path;
+    if (imageBase64) {
+      const saved = saveBase64Image(imageBase64, imageName);
+      if (saved) resolvedImagePath = saved;
+    }
+
+    try {
+      db.prepare(
+        `INSERT INTO my_diary (user_id, diary_date, title, content, category, image_path)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, diary_date) DO UPDATE SET
+           title = excluded.title,
+           content = excluded.content,
+           category = excluded.category,
+           image_path = excluded.image_path,
+           updated_at = datetime('now', 'localtime')`
+      ).run(
+        req.user!.user_id,
+        diary_date,
+        trimmedTitle,
+        content,
+        category.trim(),
+        resolvedImagePath
+      );
+
+      const saved = db
+        .prepare(
+          `SELECT id, diary_date, title, content, category, image_path, created_at, updated_at
+           FROM my_diary WHERE user_id = ? AND diary_date = ?`
+        )
+        .get(req.user!.user_id, diary_date);
+      res.status(201).json({ item: saved });
+    } catch {
+      res.status(500).json({ error: '다이어리 저장 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.delete(
+  '/api/diary/:id',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const id = Number(req.params.id);
+    const info = db
+      .prepare('DELETE FROM my_diary WHERE id = ? AND user_id = ?')
       .run(id, req.user!.user_id);
     res.json({ deleted: info.changes > 0 });
   }

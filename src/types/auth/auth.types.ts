@@ -5,6 +5,7 @@ export type UserRole = 'admin' | 'user';
 export interface AuthUser {
   user_id: string;
   name: string;
+  email: string;
   role: UserRole;
 }
 
@@ -18,6 +19,7 @@ export interface LoginPayload {
 export interface RegisterPayload {
   user_id: string;
   name: string;
+  email: string;
   password: string;
   role: UserRole;
 }
