@@ -21,7 +21,14 @@ fs.mkdirSync(uploadDir, { recursive: true });
 app.use('/upload-images', express.static(uploadDir));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'my-budget' });
+  let dbOk = false;
+  try {
+    db.prepare('SELECT 1').get();
+    dbOk = true;
+  } catch {
+    dbOk = false;
+  }
+  res.json({ ok: true, service: 'my-budget', db: dbOk });
 });
 
 // 인증 라우트 연결 (/api/auth/register, login, me, logout)
@@ -171,18 +178,20 @@ app.delete(
 interface CalendarItemRow {
   id: number;
   user_id: string;
-  category: 'budget' | 'schedule';
+  category: 'budget' | 'schedule' | 'diary';
   start_date: string;
   end_date: string;
   title: string;
   amount: number;
   memo: string;
+  content: string;
+  mood: string;
 }
 
 function syncItemCategories(
   itemId: number,
   userId: string,
-  itemType: 'budget' | 'schedule',
+  itemType: 'budget' | 'schedule' | 'diary',
   categoryIds: number[]
 ) {
   db.prepare('DELETE FROM calendar_item_categories WHERE item_id = ?').run(
@@ -238,7 +247,7 @@ app.get(
 
       const rows = db
         .prepare(
-          `SELECT id, user_id, category, start_date, end_date, title, amount, memo
+          `SELECT id, user_id, category, start_date, end_date, title, amount, memo, content, mood
            FROM calendar_items
            WHERE ${conditions.join(' AND ')}
            ORDER BY start_date ASC, id DESC`
@@ -267,20 +276,22 @@ app.post(
       title,
       amount = 0,
       memo = '',
+      content = '',
       categoryIds = [],
     } = req.body as {
-      category?: 'budget' | 'schedule';
+      category?: 'budget' | 'schedule' | 'diary';
       start_date?: string;
       end_date?: string;
       title?: string;
       amount?: number;
       memo?: string;
+      content?: string;
       categoryIds?: number[];
     };
 
     const trimmedTitle = (title ?? '').trim();
     if (
-      (category !== 'budget' && category !== 'schedule') ||
+      (category !== 'budget' && category !== 'schedule' && category !== 'diary') ||
       !start_date ||
       !end_date ||
       !trimmedTitle
@@ -296,13 +307,30 @@ app.post(
     }
 
     const [sDate, eDate] =
-      start_date <= end_date ? [start_date, end_date] : [end_date, start_date];
+      category === 'diary'
+        ? [start_date, start_date]
+        : start_date <= end_date
+          ? [start_date, end_date]
+          : [end_date, start_date];
 
     try {
+      const mood = String((req.body as { mood?: string }).mood ?? '').trim();
+      if (category === 'diary') {
+        const existingDiary = db
+          .prepare(
+            `SELECT id FROM calendar_items WHERE user_id = ? AND category = 'diary' AND start_date = ?`
+          )
+          .get(req.user!.user_id, sDate);
+        if (existingDiary) {
+          res.status(409).json({ error: '다이어리는 하루에 한 건만 등록할 수 있습니다.' });
+          return;
+        }
+      }
+
       const info = db
         .prepare(
-          `INSERT INTO calendar_items (user_id, category, start_date, end_date, title, amount, memo)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO calendar_items (user_id, category, start_date, end_date, title, amount, memo, content, mood)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           req.user!.user_id,
@@ -311,7 +339,9 @@ app.post(
           eDate,
           trimmedTitle,
           category === 'budget' ? Math.trunc(numericAmount) : 0,
-          (memo ?? '').trim()
+          category === 'diary' ? (memo ?? '').trim() : (memo ?? '').trim(),
+          category === 'diary' ? content : '',
+          category === 'diary' ? mood : ''
         );
 
       const itemId = Number(info.lastInsertRowid);
@@ -331,6 +361,8 @@ app.post(
           title: trimmedTitle,
           amount: category === 'budget' ? Math.trunc(numericAmount) : 0,
           memo: (memo ?? '').trim(),
+          content: category === 'diary' ? content : '',
+          mood: category === 'diary' ? mood : '',
           categories: getItemCategories(itemId),
         },
       });
@@ -352,20 +384,22 @@ app.put(
       title,
       amount = 0,
       memo = '',
+      content = '',
       categoryIds = [],
     } = req.body as {
-      category?: 'budget' | 'schedule';
+      category?: 'budget' | 'schedule' | 'diary';
       start_date?: string;
       end_date?: string;
       title?: string;
       amount?: number;
       memo?: string;
+      content?: string;
       categoryIds?: number[];
     };
 
     const trimmedTitle = (title ?? '').trim();
     if (
-      (category !== 'budget' && category !== 'schedule') ||
+      (category !== 'budget' && category !== 'schedule' && category !== 'diary') ||
       !start_date ||
       !end_date ||
       !trimmedTitle
@@ -381,13 +415,19 @@ app.put(
     }
 
     const [sDate, eDate] =
-      start_date <= end_date ? [start_date, end_date] : [end_date, start_date];
+      category === 'diary'
+        ? [start_date, start_date]
+        : start_date <= end_date
+          ? [start_date, end_date]
+          : [end_date, start_date];
 
     try {
+      const mood = String((req.body as { mood?: string }).mood ?? '').trim();
       const info = db
         .prepare(
           `UPDATE calendar_items
-           SET category = ?, start_date = ?, end_date = ?, title = ?, amount = ?, memo = ?,
+           SET category = ?, start_date = ?, end_date = ?, title = ?, amount = ?, memo = ?, mood = ?,
+               content = ?,
                updated_at = datetime('now', 'localtime')
            WHERE id = ? AND user_id = ?`
         )
@@ -398,6 +438,8 @@ app.put(
           trimmedTitle,
           category === 'budget' ? Math.trunc(numericAmount) : 0,
           (memo ?? '').trim(),
+          category === 'diary' ? mood : '',
+          category === 'diary' ? content : '',
           id,
           req.user!.user_id
         );
@@ -423,6 +465,8 @@ app.put(
           title: trimmedTitle,
           amount: category === 'budget' ? Math.trunc(numericAmount) : 0,
           memo: (memo ?? '').trim(),
+          content: category === 'diary' ? content : '',
+          mood: category === 'diary' ? mood : '',
           categories: getItemCategories(id),
         },
       });

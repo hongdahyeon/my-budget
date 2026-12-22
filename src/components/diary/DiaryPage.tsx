@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CKEditor } from '@ckeditor/ckeditor5-react';
+import {
+  Bold,
+  ClassicEditor,
+  Essentials,
+  Italic,
+  Paragraph,
+  Underline,
+} from 'ckeditor5';
+import 'ckeditor5/ckeditor5.css';
 
 interface DiaryItem {
   id: number;
@@ -36,7 +46,6 @@ export function DiaryPage() {
   const [imageName, setImageName] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const editorRef = useRef<HTMLDivElement | null>(null);
 
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
@@ -102,12 +111,6 @@ export function DiaryPage() {
     }
   }, [selectedDate, currentDiary]);
 
-  useEffect(() => {
-    if (editing && editorRef.current) {
-      editorRef.current.innerHTML = contentHtml;
-    }
-  }, [editing, selectedDate]);
-
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -128,7 +131,6 @@ export function DiaryPage() {
       setError('제목을 입력하세요.');
       return;
     }
-    const html = editorRef.current ? editorRef.current.innerHTML : contentHtml;
     setSaving(true);
     setError('');
     try {
@@ -139,7 +141,7 @@ export function DiaryPage() {
         body: JSON.stringify({
           diary_date: selectedDate,
           title: trimmedTitle,
-          content: html,
+          content: contentHtml,
           category,
           image_path: imagePath,
           imageBase64: imageBase64 || undefined,
@@ -151,6 +153,12 @@ export function DiaryPage() {
         setError(data.error || '다이어리 저장에 실패했습니다.');
         return;
       }
+      setTitle(data.item.title);
+      setCategory(data.item.category || '일상');
+      setContentHtml(data.item.content || '');
+      setImagePath(data.item.image_path || '');
+      setImageBase64('');
+      setImageName('');
       await fetchMonthDiaries();
       setEditing(false);
     } catch {
@@ -171,9 +179,30 @@ export function DiaryPage() {
     }
   };
 
-  const execFormat = (cmd: string) => {
-    document.execCommand(cmd, false);
-    editorRef.current?.focus();
+  // 조회 화면의 수정 버튼을 누르면 기존 값이 그대로 채워진 입력 화면으로 전환
+  const handleStartEdit = () => {
+    if (!currentDiary) return;
+    setTitle(currentDiary.title);
+    setCategory(currentDiary.category || '일상');
+    setContentHtml(currentDiary.content || '');
+    setImagePath(currentDiary.image_path || '');
+    setImageBase64('');
+    setImageName('');
+    setError('');
+    setEditing(true);
+  };
+
+  // 수정 취소 시 조회 화면으로 돌아가며 기존 값은 다시 사용
+  const handleCancelEdit = () => {
+    if (!currentDiary) return;
+    setTitle(currentDiary.title);
+    setCategory(currentDiary.category || '일상');
+    setContentHtml(currentDiary.content || '');
+    setImagePath(currentDiary.image_path || '');
+    setImageBase64('');
+    setImageName('');
+    setError('');
+    setEditing(false);
   };
 
   return (
@@ -266,7 +295,14 @@ export function DiaryPage() {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setEditing(true)}
+                onClick={() => setEditing(false)}
+                className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+              >
+                다이어리 조회
+              </button>
+              <button
+                type="button"
+                onClick={handleStartEdit}
                 className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
               >
                 수정
@@ -340,39 +376,18 @@ export function DiaryPage() {
             </div>
 
             <div>
-              <div className="mb-1 flex items-center justify-between">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  내용 (에디터)
-                </label>
-                <div className="flex gap-1">
-                  <button
-                    type="button"
-                    onClick={() => execFormat('bold')}
-                    className="rounded border border-slate-200 px-2 py-0.5 text-xs font-bold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                  >
-                    B
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => execFormat('italic')}
-                    className="rounded border border-slate-200 px-2 py-0.5 text-xs italic hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                  >
-                    I
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => execFormat('underline')}
-                    className="rounded border border-slate-200 px-2 py-0.5 text-xs underline hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                  >
-                    U
-                  </button>
-                </div>
-              </div>
-              <div
-                ref={editorRef}
-                contentEditable
-                suppressContentEditableWarning
-                className="min-h-[140px] w-full rounded-xl border border-slate-200 bg-white p-3 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                내용 (CKEditor)
+              </label>
+              <CKEditor
+                editor={ClassicEditor}
+                data={contentHtml}
+                config={{
+                  licenseKey: 'GPL',
+                  plugins: [Essentials, Paragraph, Bold, Italic, Underline],
+                  toolbar: ['bold', 'italic', 'underline', 'undo', 'redo'],
+                }}
+                onChange={(_event, editor) => setContentHtml(editor.getData())}
               />
             </div>
 
@@ -401,7 +416,7 @@ export function DiaryPage() {
               {currentDiary && (
                 <button
                   type="button"
-                  onClick={() => setEditing(false)}
+                  onClick={handleCancelEdit}
                   className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
                 >
                   취소
@@ -412,7 +427,11 @@ export function DiaryPage() {
                 disabled={saving}
                 className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
               >
-                {saving ? '저장 중...' : '저장'}
+                {saving
+                  ? '저장 중...'
+                  : currentDiary
+                    ? '다이어리 수정 완료'
+                    : '다이어리 추가'}
               </button>
             </div>
           </form>

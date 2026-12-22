@@ -35,6 +35,15 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
+  // 비밀번호 변경 모달 상태
+  const [pwOpen, setPwOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwError, setPwError] = useState('');
+  const [pwSuccess, setPwSuccess] = useState('');
+
   const [todayItems, setTodayItems] = useState<TodayCalendarItem[]>([]);
   const [loadingToday, setLoadingToday] = useState(true);
 
@@ -122,6 +131,56 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
     }
   };
 
+  const openPwModal = () => {
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPwError('');
+    setPwSuccess('');
+    setPwOpen(true);
+  };
+
+  // 비밀번호 변경 모달 저장 처리
+  const handleSavePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError('');
+    setPwSuccess('');
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      setPwError('모든 비밀번호 입력란을 채워주세요.');
+      return;
+    }
+    if (newPassword.length < 4) {
+      setPwError('신규 비밀번호는 4자 이상 입력하세요.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError('신규 비밀번호와 비밀번호 확인이 일치하지 않습니다.');
+      return;
+    }
+
+    setPwSaving(true);
+    try {
+      const res = await fetch('/api/auth/password', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setPwError(data.error || '비밀번호 변경에 실패했습니다.');
+        return;
+      }
+      setPwSuccess('비밀번호가 변경되었습니다.');
+      setTimeout(() => setPwOpen(false), 800);
+    } catch {
+      setPwError('서버와 통신할 수 없습니다.');
+    } finally {
+      setPwSaving(false);
+    }
+  };
+
   // 이름 및 이메일 수정 모달 저장 처리
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -182,13 +241,21 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={openEditModal}
-              title="내 정보 수정"
-              aria-label="내 정보 수정"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={openPwModal}
+                className="inline-flex shrink-0 items-center rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                비밀번호 수정
+              </button>
+              <button
+                type="button"
+                onClick={openEditModal}
+                title="내 정보 수정"
+                aria-label="내 정보 수정"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 viewBox="0 0 24 24"
@@ -203,6 +270,7 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
               </svg>
               수정
             </button>
+            </div>
           </div>
         </div>
 
@@ -429,6 +497,106 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
                   className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                 >
                   {saving ? '저장 중...' : '저장'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 비밀번호 수정 모달 */}
+      {pwOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <h4 className="text-base font-bold">비밀번호 수정</h4>
+              <button
+                type="button"
+                onClick={() => setPwOpen(false)}
+                title="닫기"
+                aria-label="닫기"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-4 w-4"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSavePassword(e)} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  현재 비밀번호
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="현재 비밀번호"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  신규 비밀번호
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="신규 비밀번호 (4자 이상)"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  비밀번호 확인
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="신규 비밀번호 확인"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+
+              {pwError && (
+                <p className="text-xs font-medium text-rose-500">{pwError}</p>
+              )}
+              {pwSuccess && (
+                <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  {pwSuccess}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPwOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={pwSaving}
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {pwSaving ? '변경 중...' : '변경'}
                 </button>
               </div>
             </form>
