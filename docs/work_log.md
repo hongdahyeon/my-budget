@@ -9,6 +9,15 @@
 
 ## 2026-12-22
 
+- **삭제한 파일**: `src/components/entries/EntriesPage.tsx`
+  - 기존 입출금 관리 화면 미사용 확인 후 삭제
+- **수정한 파일**: `server/db.ts`
+  - DB 초기화 파일을 최종 스키마로 재작성하고 기존 컬럼 추가·테이블 재생성 마이그레이션 제거
+  - 미사용 `entries`, `my_diary` 테이블 제거 및 기존 DB 데이터 초기화
+- **수정한 파일**: `server/index.ts`
+  - 사용처가 없는 `/api/entries` 조회·등록·삭제 라우트 제거
+- **수정한 파일**: `docs/db_info.md`
+  - 최종 테이블 목록에 `entries` 추가 및 미사용 `my_diary` 항목 제거
 - **수정한 파일**: `src/App.tsx`, `src/components/calendar/CalendarPage.tsx`
   - 헤더의 다이어리 메뉴 및 화면 라우팅 제거
   - 캘린더 필터와 우측 항목 목록에서 다이어리 항목을 제외
