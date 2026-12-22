@@ -22,16 +22,18 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
 
-  -- 달력에 표시되는 가게부 및 일정표 항목을 통합 저장하는 테이블
+  -- 달력에 표시되는 가게부, 일정표, 다이어리 항목을 통합 저장하는 테이블
   CREATE TABLE IF NOT EXISTS calendar_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL,
-    category TEXT NOT NULL CHECK (category IN ('budget', 'schedule')),
+    category TEXT NOT NULL CHECK (category IN ('budget', 'schedule', 'diary')),
     start_date TEXT NOT NULL,
     end_date TEXT NOT NULL,
     title TEXT NOT NULL,
     amount INTEGER NOT NULL DEFAULT 0,
     memo TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '',
+    mood TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
@@ -82,3 +84,39 @@ db.exec(
   "UPDATE users SET email = user_id || '@my-budget.com' WHERE email = '' OR email IS NULL;"
 );
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users (email);');
+
+// 기존 calendar_items 테이블에 'diary' CHECK 제약조건 또는 mood 컬럼이 없으면 마이그레이션
+const calTableSql = db
+  .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'calendar_items'")
+  .get() as { sql?: string } | undefined;
+if (calTableSql?.sql && !calTableSql.sql.includes("'diary'")) {
+  db.exec('PRAGMA foreign_keys = OFF;');
+  db.exec(`
+    CREATE TABLE calendar_items_new (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      category TEXT NOT NULL CHECK (category IN ('budget', 'schedule', 'diary')),
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      title TEXT NOT NULL,
+      amount INTEGER NOT NULL DEFAULT 0,
+      memo TEXT NOT NULL DEFAULT '',
+      content TEXT NOT NULL DEFAULT '',
+      mood TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+    INSERT INTO calendar_items_new (id, user_id, category, start_date, end_date, title, amount, memo, content, created_at, updated_at)
+    SELECT id, user_id, category, start_date, end_date, title, amount, memo, '', created_at, updated_at FROM calendar_items;
+    DROP TABLE calendar_items;
+    ALTER TABLE calendar_items_new RENAME TO calendar_items;
+    CREATE INDEX IF NOT EXISTS idx_calendar_user_range ON calendar_items (user_id, start_date, end_date);
+  `);
+  db.exec('PRAGMA foreign_keys = ON;');
+}
+
+// 다이어리 본문과 메모를 별도 저장하기 위해 기존 테이블에 content 컬럼을 추가
+const calendarColumns = db.prepare('PRAGMA table_info(calendar_items)').all() as Array<{ name: string }>;
+if (!calendarColumns.some((col) => col.name === 'content')) {
+  db.exec("ALTER TABLE calendar_items ADD COLUMN content TEXT NOT NULL DEFAULT '';");
+}

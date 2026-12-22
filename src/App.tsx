@@ -25,6 +25,7 @@ export default function App() {
   const [activeMenu, setActiveMenu] = useState<MenuKey>('dashboard');
   const [dark, setDark] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [dbConnected, setDbConnected] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [adminMenuOpen, setAdminMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -48,13 +49,22 @@ export default function App() {
         signal: controller.signal,
       });
       if (!res.ok) {
-        if (controllerRef.current === controller) setConnected(false);
+        if (controllerRef.current === controller) {
+          setConnected(false);
+          setDbConnected(false);
+        }
         return;
       }
-      const data = (await res.json()) as { ok?: boolean };
-      if (controllerRef.current === controller) setConnected(Boolean(data.ok));
+      const data = (await res.json()) as { ok?: boolean; db?: boolean };
+      if (controllerRef.current === controller) {
+        setConnected(Boolean(data.ok));
+        setDbConnected(Boolean(data.db));
+      }
     } catch {
-      if (controllerRef.current === controller) setConnected(false);
+      if (controllerRef.current === controller) {
+        setConnected(false);
+        setDbConnected(false);
+      }
     } finally {
       window.clearTimeout(timeoutId);
     }
@@ -155,18 +165,6 @@ export default function App() {
         </div>
 
         <div className="relative flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void checkHealth()}
-            title="클릭 시 즉시 확인 · 1분 주기로 /api/health 상태 확인"
-            className={`hidden rounded-full px-2.5 py-1 text-[11px] font-semibold transition sm:inline-flex ${
-              connected
-                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-400'
-                : 'bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-400'
-            }`}
-          >
-            {connected ? 'Connected' : 'Disconnected'}
-          </button>
 
           {/* 달력 (캘린더) */}
           <button
@@ -310,14 +308,47 @@ export default function App() {
                 </svg>
               </button>
               {adminMenuOpen && (
-                <div className="absolute right-0 top-11 z-40 w-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                <div className="absolute right-0 top-11 z-40 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                  <div className="mb-1.5 space-y-1.5 border-b border-slate-100 px-2 pb-2 pt-1 text-xs dark:border-slate-800">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 dark:text-slate-400">시스템</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          connected
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                            : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400'
+                        }`}
+                      >
+                        {connected ? 'Connected' : 'Disconnected'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 dark:text-slate-400">DB</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          dbConnected
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                            : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400'
+                        }`}
+                      >
+                        {dbConnected ? 'Connected' : 'Disconnected'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void checkHealth()}
+                      className="w-full rounded-lg border border-slate-200 py-1 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      상태 새로고침
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
                       setActiveMenu('users');
                       setAdminMenuOpen(false);
                     }}
-                    className={`flex w-full items-center rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
+                    className={`flex w-full items-center rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
                       currentMenu === 'users'
                         ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/70 dark:text-blue-400'
                         : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'

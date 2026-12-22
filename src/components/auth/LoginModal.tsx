@@ -33,6 +33,17 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
   const [registerError, setRegisterError] = useState('');
   const [registering, setRegistering] = useState(false);
 
+  // 비밀번호 초기화 모달 상태
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetUserId, setResetUserId] = useState('');
+  const [resetName, setResetName] = useState('');
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetPasswordConfirm, setResetPasswordConfirm] = useState('');
+  const [resetError, setResetError] = useState('');
+  const [resetSuccess, setResetSuccess] = useState('');
+  const [resetting, setResetting] = useState(false);
+
   // 저장된 아이디 불러오기
   useEffect(() => {
     const saved = localStorage.getItem(REMEMBER_ID_KEY);
@@ -56,6 +67,61 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
     setRegPassword('');
     setRegPasswordConfirm('');
     setRegisterOpen(true);
+  }
+
+  function openResetModal() {
+    setResetError('');
+    setResetSuccess('');
+    setResetUserId('');
+    setResetName('');
+    setResetEmail('');
+    setResetPassword('');
+    setResetPasswordConfirm('');
+    setResetOpen(true);
+  }
+
+  async function handleResetSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setResetError('');
+    setResetSuccess('');
+
+    if (!resetUserId.trim() || !resetName.trim() || !resetEmail.trim() || !resetPassword) {
+      setResetError('모든 항목을 입력하세요.');
+      return;
+    }
+    if (resetPassword.length < 4) {
+      setResetError('신규 비밀번호는 4자 이상 입력하세요.');
+      return;
+    }
+    if (resetPassword !== resetPasswordConfirm) {
+      setResetError('비밀번호 확인이 일치하지 않습니다.');
+      return;
+    }
+
+    setResetting(true);
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: resetUserId.trim(),
+          name: resetName.trim(),
+          email: resetEmail.trim().toLowerCase(),
+          newPassword: resetPassword,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setResetError(data.error || '비밀번호 초기화에 실패했습니다.');
+        return;
+      }
+      setResetSuccess('비밀번호가 초기화되었습니다. 새 비밀번호로 로그인하세요.');
+      setTimeout(() => setResetOpen(false), 900);
+    } catch {
+      setResetError('서버와 통신할 수 없습니다.');
+    } finally {
+      setResetting(false);
+    }
   }
 
   // 아이디 중복 확인 API 호출
@@ -313,16 +379,133 @@ export function LoginModal({ onAuthenticated }: LoginModalProps) {
 
           <div className="flex items-center justify-between pt-1 text-xs text-slate-500 dark:text-slate-400">
             <span>SQLite 인증 연동</span>
-            <button
-              type="button"
-              onClick={openRegisterModal}
-              className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
-            >
-              회원가입
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={openResetModal}
+                className="font-medium text-slate-600 hover:underline dark:text-slate-300"
+              >
+                비밀번호 초기화
+              </button>
+              <button
+                type="button"
+                onClick={openRegisterModal}
+                className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
+              >
+                회원가입
+              </button>
+            </div>
           </div>
         </form>
       </div>
+
+      {/* 비밀번호 초기화 오버레이 모달 */}
+      {resetOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-[440px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                비밀번호 초기화
+              </h2>
+              <button
+                type="button"
+                onClick={() => setResetOpen(false)}
+                aria-label="닫기"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={handleResetSubmit} className="space-y-3 p-6 text-left">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  아이디
+                </label>
+                <input
+                  required
+                  value={resetUserId}
+                  onChange={(e) => setResetUserId(e.target.value)}
+                  placeholder="아이디"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  이름
+                </label>
+                <input
+                  required
+                  value={resetName}
+                  onChange={(e) => setResetName(e.target.value)}
+                  placeholder="이름"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  이메일
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  placeholder="example@my-budget.com"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  신규 비밀번호
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                  placeholder="신규 비밀번호 (4자 이상)"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  비밀번호 확인
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={resetPasswordConfirm}
+                  onChange={(e) => setResetPasswordConfirm(e.target.value)}
+                  placeholder="비밀번호 확인"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+
+              {resetError && (
+                <p className="text-xs font-medium text-rose-500">{resetError}</p>
+              )}
+              {resetSuccess && (
+                <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  {resetSuccess}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={resetting}
+                className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
+              >
+                {resetting ? '처리 중...' : '비밀번호 변경'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* 회원가입 오버레이 모달 */}
       {registerOpen && (

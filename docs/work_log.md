@@ -9,6 +9,27 @@
 
 ## 2026-12-22
 
+- **수정한 파일**: `src/App.tsx`, `src/components/calendar/CalendarPage.tsx`
+  - 헤더의 다이어리 메뉴 및 화면 라우팅 제거
+  - 캘린더 필터와 우측 항목 목록에서 다이어리 항목을 제외
+  - 다이어리 조회는 우측 패널의 다이어리 아이콘 버튼을 눌렀을 때만 가능하도록 유지
+- **수정한 파일**: `src/components/calendar/CalendarPage.tsx`, `server/db.ts`, `server/index.ts`
+  - 캘린더 우측 패널의 (+) 버튼 옆에 다이어리 아이콘 버튼 복구
+  - 다이어리 입력을 일반 항목 등록 모달과 분리하고 하루 한 건만 조회·등록·수정하도록 구성
+  - 다이어리 조회 모달에 조회 후 수정 전환 추가
+  - 다이어리 본문은 CKEditor의 본문 필드로, 메모는 별도 필드로 분리 저장하도록 `calendar_items.content` 컬럼 및 API 연동 추가
+- **수정한 파일**: `src/App.tsx`
+  - 사라졌던 헤더의 나의 다이어리 아이콘 메뉴를 복구하고 `diary` 화면 라우팅 및 헤더 타이틀 매핑 연결
+- **수정한 파일**: `src/components/calendar/CalendarPage.tsx`, `src/components/diary/DiaryPage.tsx`
+  - 캘린더 항목 등록·수정 패널에서 다이어리 구분을 완전히 분리하고 다이어리 항목이 일반 가게부/일정표 목록에 노출되지 않도록 수정
+  - 다이어리 저장 후 조회 모드로 전환되는 흐름을 명확화하고 조회·수정·삭제 버튼 및 기존 값 초기화 수정 기능 추가
+  - 다이어리 입력 구분을 추가/수정 완료로 변경하여 메모 영역과 내용 영역이 혼용되지 않도록 보완
+- **수정한 파일**: `src/components/calendar/CalendarPage.tsx`, `src/components/diary/DiaryPage.tsx`, `server/index.ts`
+  - 다이어리 기분 선택을 행복/보통/피곤/슬픔/화남 아이콘으로 변경하고 캘린더 목록에도 기분 아이콘 표시
+  - 캘린더·나의 다이어리 두 화면의 기본 에디터를 CKEditor 5로 교체
+  - 다이어리 기분을 등록·수정 API 및 응답에 연동하고 기존 항목 수정 시 기분 초기값 복원
+- **수정한 파일**: `docs/todo_list.md`, `docs/work_log.md`
+  - 완료된 14번 항목 체크 및 작업 일지 갱신
 - **수정한 파일**: `server/db.ts`, `server/auth.ts`, `src/types/auth/auth.types.ts`
   - `users` 테이블에 `email` 컬럼 및 `idx_users_email` 유니크 인덱스 추가, 기존 사용자 `{user_id}@my-budget.com` 마이그레이션 적용
   - `GET /api/auth/check-email` 이메일 중복확인 API 추가 및 회원가입(`/register`), 로그인(`/login`), 내 정보 수정(`PATCH /me`)에 이메일 처리·검증 연동
@@ -30,6 +51,15 @@
   - 좌측 사이드바 제거 및 상단 헤더 아이콘 메뉴(대시보드, 달력, 나의 다이어리, 알림, 다크모드, 관리자 설정 드롭다운, 내 프로필, 로그아웃) 전환, `B My Budget` 클릭 시 메인 이동 구현
 - **수정한 파일**: `docs/todo_list.md`, `docs/db_info.md`, `docs/work_log.md`
   - 6~9번 항목 완료 체크 및 `my_diary` 테이블·작업 일지 기록
+- **수정한 파일**: `server/auth.ts`, `server/index.ts`, `src/components/mypage/MyPage.tsx`, `src/App.tsx`
+  - `PATCH /api/auth/password` 비밀번호 변경 API 및 마이페이지 비밀번호 수정 모달 추가
+  - 헤더 `Connected` 배지 제거 및 관리자 설정 드롭다운 내 시스템·DB 상태 체크(`Connected`/`Disconnected`) 추가
+- **수정한 파일**: `server/db.ts`, `server/index.ts`, `src/components/calendar/CalendarPage.tsx`, `docs/todo_list.md`, `docs/db_info.md`
+  - `calendar_items` 테이블에 `'diary'` 구분 및 `mood` 컬럼 추가, 하루 1건 제한 검증 적용
+  - 캘린더 단일 날짜 선택 시 `다이어리` 입력 버튼 및 제목·기분·에디터 모달 추가
+- **수정한 파일**: `server/auth.ts`, `src/components/auth/LoginModal.tsx`, `src/components/calendar/CalendarPage.tsx`, `docs/todo_list.md`
+  - `POST /api/auth/reset-password` 비밀번호 초기화 API 및 로그인 모달 내 비밀번호 초기화 기능 추가
+  - 다이어리 등록/수정 시 종료일을 시작일과 동일하게 하루로 고정하도록 보완
 
 ## 2026-12-21
 

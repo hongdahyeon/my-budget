@@ -288,6 +288,79 @@ authRouter.patch('/me', requireAuth, (req: AuthRequest, res: Response) => {
   res.json({ user: updatedUser });
 });
 
+/** [PATCH /api/auth/password] 현재 로그인 사용자 비밀번호 변경 API */
+authRouter.patch('/password', requireAuth, (req: AuthRequest, res: Response) => {
+  const { currentPassword, newPassword } = req.body as {
+    currentPassword?: string;
+    newPassword?: string;
+  };
+
+  if (!currentPassword || !newPassword) {
+    res.status(400).json({ error: '현재 비밀번호와 신규 비밀번호를 입력하세요.' });
+    return;
+  }
+  if (newPassword.length < 4) {
+    res.status(400).json({ error: '신규 비밀번호는 4자 이상 입력하세요.' });
+    return;
+  }
+
+  const row = db
+    .prepare('SELECT password FROM users WHERE user_id = ?')
+    .get(req.user!.user_id) as { password: string } | undefined;
+
+  if (!row || !verifyPassword(currentPassword, row.password)) {
+    res.status(401).json({ error: '현재 비밀번호가 일치하지 않습니다.' });
+    return;
+  }
+
+  db.prepare('UPDATE users SET password = ? WHERE user_id = ?').run(
+    hashPassword(newPassword),
+    req.user!.user_id
+  );
+
+  res.json({ ok: true });
+});
+
+/** [POST /api/auth/reset-password] 로그인 전 비밀번호 초기화 API */
+authRouter.post('/reset-password', (req: Request, res: Response) => {
+  const { user_id, name, email, newPassword } = req.body as {
+    user_id?: string;
+    name?: string;
+    email?: string;
+    newPassword?: string;
+  };
+
+  const trimmedId = (user_id ?? '').trim();
+  const trimmedName = (name ?? '').trim();
+  const trimmedEmail = (email ?? '').trim().toLowerCase();
+
+  if (!trimmedId || !trimmedName || !trimmedEmail || !newPassword) {
+    res.status(400).json({ error: '아이디, 이름, 이메일, 신규 비밀번호를 모두 입력하세요.' });
+    return;
+  }
+  if (newPassword.length < 4) {
+    res.status(400).json({ error: '신규 비밀번호는 4자 이상 입력하세요.' });
+    return;
+  }
+
+  const row = db
+    .prepare(
+      'SELECT id FROM users WHERE user_id = ? AND name = ? AND LOWER(email) = ?'
+    )
+    .get(trimmedId, trimmedName, trimmedEmail) as { id: number } | undefined;
+
+  if (!row) {
+    res.status(404).json({ error: '입력하신 정보와 일치하는 계정을 찾을 수 없습니다.' });
+    return;
+  }
+
+  db.prepare('UPDATE users SET password = ? WHERE id = ?').run(
+    hashPassword(newPassword),
+    row.id
+  );
+  res.json({ ok: true });
+});
+
 /** [POST /api/auth/logout] 로그아웃 API */
 authRouter.post('/logout', (_req: Request, res: Response) => {
   res.clearCookie(COOKIE_NAME, { httpOnly: true, sameSite: 'lax', path: '/' });

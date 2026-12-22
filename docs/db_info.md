@@ -7,8 +7,8 @@
 - **주요 컬럼**: `id` (PK), `user_id` (UNIQUE), `password`, `name`, `email` (UNIQUE), `role` (`'admin' | 'user'`), `created_at`
 
 ## 2. `calendar_items`
-- **설명**: 달력에 표시되는 가게부 및 일정표 항목 통합 저장
-- **주요 컬럼**: `id` (PK), `user_id`, `category` (`'budget' | 'schedule'`), `start_date`, `end_date`, `title`, `amount` (INTEGER), `memo`, `created_at`, `updated_at`
+- **설명**: 달력에 표시되는 가게부, 일정표, 다이어리 항목 통합 저장
+- **주요 컬럼**: `id` (PK), `user_id`, `category` (`'budget' | 'schedule' | 'diary'`), `start_date`, `end_date`, `title`, `amount` (INTEGER), `memo`, `content` (다이어리 CKEditor 본문), `mood`, `created_at`, `updated_at`
 - **인덱스**: `idx_calendar_user_range (user_id, start_date, end_date)`
 
 ## 3. `calendar_categories`

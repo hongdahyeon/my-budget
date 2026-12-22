@@ -1,8 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CKEditor } from '@ckeditor/ckeditor5-react';
+import {
+  Alignment,
+  Bold,
+  ClassicEditor,
+  Essentials,
+  Font,
+  Heading,
+  Italic,
+  Paragraph,
+  Strikethrough,
+  Underline,
+} from 'ckeditor5';
+import 'ckeditor5/ckeditor5.css';
 
 type ViewMode = 'month' | 'week';
-type EventCategory = 'budget' | 'schedule';
-type FilterMode = 'all' | EventCategory;
+type EventCategory = 'budget' | 'schedule' | 'diary';
+type FilterMode = 'all' | 'budget' | 'schedule';
 
 interface CategoryTag {
   id: number;
@@ -18,14 +32,28 @@ interface CalendarEvent {
   title: string;
   amount: number;
   memo: string;
+  content?: string;
+  mood?: string;
   categories: CategoryTag[];
 }
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+const DIARY_MOODS = [
+  { label: '행복', icon: '😊' },
+  { label: '보통', icon: '😐' },
+  { label: '피곤', icon: '😴' },
+  { label: '슬픔', icon: '😢' },
+  { label: '화남', icon: '😠' },
+] as const;
+
+function getMoodIcon(mood: string): string {
+  return DIARY_MOODS.find((item) => item.label === mood)?.icon ?? '😐';
+}
 
 const CATEGORY_LABEL: Record<EventCategory, string> = {
   budget: '가게부',
   schedule: '일정표',
+  diary: '다이어리',
 };
 
 // Date 객체를 'YYYY-MM-DD' 형식의 문자열 키로 변환
@@ -114,6 +142,9 @@ export function CalendarPage() {
   const [title, setTitle] = useState('');
   const [amountInput, setAmountInput] = useState('');
   const [memo, setMemo] = useState('');
+  const [diaryMemo, setDiaryMemo] = useState('');
+  const [mood, setMood] = useState('행복');
+  const [diaryViewMode, setDiaryViewMode] = useState(false);
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<number[]>([]);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [formError, setFormError] = useState('');
@@ -179,8 +210,9 @@ export function CalendarPage() {
 
   // 현재 필터(전체/가게부/일정표)에 맞는 이벤트 목록
   const filteredEvents = useMemo(() => {
-    if (filterMode === 'all') return events;
-    return events.filter((ev) => ev.category === filterMode);
+    const regularEvents = events.filter((ev) => ev.category !== 'diary');
+    if (filterMode === 'all') return regularEvents;
+    return regularEvents.filter((ev) => ev.category === filterMode);
   }, [events, filterMode]);
 
   // 현재 모달 구분(가게부/일정표)에 해당하는 카테고리 목록
@@ -244,6 +276,9 @@ export function CalendarPage() {
     setTitle('');
     setAmountInput('');
     setMemo('');
+    setDiaryMemo('');
+    setMood('행복');
+    setDiaryViewMode(false);
     setSelectedCategoryIds([]);
     setNewCategoryName('');
     setFormError('');
@@ -258,16 +293,61 @@ export function CalendarPage() {
     setModalEndDate(ev.end_date);
     setTitle(ev.title);
     setAmountInput(ev.amount > 0 ? ev.amount.toLocaleString('ko-KR') : '');
-    setMemo(ev.memo);
+    if (ev.category === 'diary') {
+      setMemo(ev.content || '');
+      setDiaryMemo(ev.memo || '');
+      setMood(ev.mood || '행복');
+      setDiaryViewMode(false);
+    } else {
+      setMemo(ev.memo);
+      setDiaryMemo('');
+      setMood('행복');
+      setDiaryViewMode(false);
+    }
     setSelectedCategoryIds(ev.categories.map((c) => c.id));
     setNewCategoryName('');
     setFormError('');
     setModalOpen(true);
   };
 
+  // 다이어리 전용: 신규 입력 또는 기존 항목의 조회 모달 열기
+  const openDiaryModal = () => {
+    if (selectedDates.length !== 1) return;
+    const targetDate = selectedDates[0];
+    const existing = events.find(
+      (ev) => ev.category === 'diary' && ev.start_date === targetDate
+    );
+
+    setCategory('diary');
+    setModalStartDate(targetDate);
+    setModalEndDate(targetDate);
+    setSelectedCategoryIds([]);
+    setFormError('');
+
+    if (existing) {
+      setEditingId(existing.id);
+      setTitle(existing.title);
+      setAmountInput('');
+      setMemo(existing.content || '');
+      setDiaryMemo(existing.memo || '');
+      setMood(existing.mood || '행복');
+      setDiaryViewMode(true);
+    } else {
+      setEditingId(null);
+      setTitle('');
+      setAmountInput('');
+      setMemo('');
+      setDiaryMemo('');
+      setMood('행복');
+      setDiaryViewMode(false);
+    }
+    setModalOpen(true);
+  };
+
   const closeModal = () => {
     setModalOpen(false);
     setEditingId(null);
+    setDiaryViewMode(false);
     setFormError('');
   };
 
@@ -356,7 +436,9 @@ export function CalendarPage() {
           end_date,
           title: trimmedTitle,
           amount: category === 'budget' ? numericAmount : 0,
-          memo: memo.trim(),
+          memo: category === 'diary' ? diaryMemo.trim() : memo.trim(),
+          content: category === 'diary' ? memo : '',
+          mood: category === 'diary' ? mood : '',
           categoryIds: selectedCategoryIds,
         }),
       });
@@ -567,7 +649,9 @@ export function CalendarPage() {
                         className={`truncate rounded px-1.5 py-0.5 text-[11px] font-medium ${
                           ev.category === 'budget'
                             ? 'bg-blue-100/80 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300'
-                            : 'bg-violet-100/80 text-violet-700 dark:bg-violet-950/80 dark:text-violet-300'
+                            : ev.category === 'schedule'
+                              ? 'bg-violet-100/80 text-violet-700 dark:bg-violet-950/80 dark:text-violet-300'
+                              : 'bg-indigo-100/80 text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300'
                         }`}
                       >
                         {ev.title}
@@ -592,16 +676,43 @@ export function CalendarPage() {
               </p>
               <h4 className="truncate text-sm font-bold">{selectionLabel}</h4>
             </div>
-            <button
-              type="button"
-              onClick={openCreateModal}
-              disabled={selectedDates.length === 0}
-              title="항목 추가"
-              aria-label="항목 추가"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-base font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              +
-            </button>
+            <div className="flex items-center gap-1.5">
+              {selectedDates.length === 1 && (
+                <button
+                  type="button"
+                  onClick={openDiaryModal}
+                  title="다이어리"
+                  aria-label="다이어리"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-600 transition hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-4 w-4"
+                  >
+                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                    <path d="M8 7h8" />
+                    <path d="M8 11h8" />
+                  </svg>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={openCreateModal}
+                disabled={selectedDates.length === 0}
+                title="항목 추가"
+                aria-label="항목 추가"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-base font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                +
+              </button>
+            </div>
           </div>
 
           <div className="mt-3 flex-1 space-y-2 overflow-y-auto">
@@ -629,7 +740,9 @@ export function CalendarPage() {
                           className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                             ev.category === 'budget'
                               ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/70 dark:text-blue-300'
-                              : 'bg-violet-50 text-violet-600 dark:bg-violet-950/70 dark:text-violet-300'
+                              : ev.category === 'schedule'
+                                ? 'bg-violet-50 text-violet-600 dark:bg-violet-950/70 dark:text-violet-300'
+                                : 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-300'
                           }`}
                         >
                           {CATEGORY_LABEL[ev.category]}
@@ -721,7 +834,15 @@ export function CalendarPage() {
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-4 flex items-center justify-between">
               <h4 className="text-base font-bold">
-                {editingId ? '항목 수정' : '항목 등록'}
+                {category === 'diary'
+                  ? diaryViewMode
+                    ? '다이어리 조회'
+                    : editingId
+                      ? '다이어리 수정'
+                      : '다이어리 등록'
+                  : editingId
+                    ? '항목 수정'
+                    : '항목 등록'}
               </h4>
               <button
                 type="button"
@@ -747,6 +868,142 @@ export function CalendarPage() {
             </div>
 
             <form onSubmit={(e) => void handleSave(e)} className="space-y-3">
+              {category === 'diary' ? (
+                diaryViewMode ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-2xl" title={mood} aria-label={`기분: ${mood}`}>
+                        {getMoodIcon(mood)}
+                      </span>
+                      <h5 className="text-base font-bold">{title}</h5>
+                    </div>
+                    <div
+                      className="prose prose-sm max-w-none rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/50"
+                      dangerouslySetInnerHTML={{ __html: memo || '<p>내용 없음</p>' }}
+                    />
+                    {diaryMemo && (
+                      <div className="rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-700">
+                        <p className="mb-1 font-semibold text-slate-500">메모</p>
+                        <p className="break-words">{diaryMemo}</p>
+                      </div>
+                    )}
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setDiaryViewMode(false)}
+                        className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                      >
+                        수정
+                      </button>
+                      <button
+                        type="button"
+                        onClick={closeModal}
+                        className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                      >
+                        닫기
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                        날짜
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={modalStartDate}
+                        disabled
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                        제목 <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        placeholder="오늘의 다이어리 제목"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                        기분
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {DIARY_MOODS.map((moodItem) => (
+                          <button
+                            key={moodItem.label}
+                            type="button"
+                            onClick={() => setMood(moodItem.label)}
+                            title={moodItem.label}
+                            aria-label={`기분: ${moodItem.label}`}
+                            className={`flex h-9 w-9 items-center justify-center rounded-lg border text-lg ${
+                              mood === moodItem.label
+                                ? 'border-indigo-600 bg-indigo-50 dark:border-indigo-500 dark:bg-indigo-950/60'
+                                : 'border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {moodItem.icon}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                        내용 (CKEditor)
+                      </label>
+                      <CKEditor
+                        editor={ClassicEditor}
+                        data={memo}
+                        config={{
+                          licenseKey: 'GPL',
+                          plugins: [Essentials, Paragraph, Heading, Alignment, Font, Bold, Italic, Underline, Strikethrough],
+                          toolbar: ['heading', '|', 'fontSize', 'fontColor', 'fontBackgroundColor', '|', 'bold', 'italic', 'underline', 'strikethrough', '|', 'alignment'],
+                        }}
+                        onChange={(_event, editor) => setMemo(editor.getData())}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                        메모
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={diaryMemo}
+                        onChange={(e) => setDiaryMemo(e.target.value)}
+                        placeholder="내용과 분리된 메모를 입력하세요"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                      />
+                    </div>
+                    {formError && (
+                      <p className="text-xs font-medium text-rose-500">{formError}</p>
+                    )}
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={closeModal}
+                        className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                      >
+                        취소
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={saving}
+                        className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        {saving ? '저장 중...' : editingId ? '다이어리 수정 저장' : '다이어리 저장'}
+                      </button>
+                    </div>
+                  </div>
+                )
+              ) : (
+              <>
               {/* 구분 선택 (가게부 / 일정표) */}
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -805,7 +1062,8 @@ export function CalendarPage() {
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                  내용 <span className="text-rose-500">*</span>
+                  내용{' '}
+                  <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -926,6 +1184,8 @@ export function CalendarPage() {
                   {saving ? '저장 중...' : editingId ? '수정 저장' : '저장'}
                 </button>
               </div>
+              </>
+              )}
             </form>
           </div>
         </div>
