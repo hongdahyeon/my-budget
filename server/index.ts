@@ -170,6 +170,7 @@ interface CalendarItemRow {
   memo: string;
   content: string;
   mood: string;
+  checked: number;
 }
 
 function syncItemCategories(
@@ -231,7 +232,7 @@ app.get(
 
       const rows = db
         .prepare(
-          `SELECT id, user_id, category, start_date, end_date, title, amount, memo, content, mood
+          `SELECT id, user_id, category, start_date, end_date, title, amount, memo, content, mood, checked
            FROM calendar_items
            WHERE ${conditions.join(' AND ')}
            ORDER BY start_date ASC, id DESC`
@@ -583,6 +584,331 @@ app.delete(
     res.json({ deleted: info.changes > 0 });
   }
 );
+
+app.patch(
+  '/api/calendar/items/:id/checked',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const id = Number(req.params.id);
+    const { checked } = req.body as { checked?: boolean | number };
+    const nextChecked = checked ? 1 : 0;
+    try {
+      const info = db
+        .prepare(
+          `UPDATE calendar_items
+           SET checked = ?, updated_at = datetime('now', 'localtime')
+           WHERE id = ? AND user_id = ? AND category = 'schedule'`
+        )
+        .run(nextChecked, id, req.user!.user_id);
+      if (info.changes === 0) {
+        res.status(404).json({ error: '일정 항목을 찾을 수 없습니다.' });
+        return;
+      }
+      res.json({ id, checked: nextChecked });
+    } catch {
+      res.status(500).json({ error: '일정 체크 상태 변경 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+interface RecurringItemRow {
+  id: number;
+  user_id: string;
+  category: 'budget' | 'schedule';
+  start_date: string;
+  end_date: string;
+  title: string;
+  amount: number;
+  memo: string;
+  categories: string;
+  is_active: number;
+  last_generated_month: string;
+}
+
+function getLocalYearMonth(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+function buildTargetDate(yearMonth: string, sourceDate: string): string {
+  const [yStr, mStr] = yearMonth.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  const maxDay = new Date(year, month, 0).getDate();
+  const parts = sourceDate.split('-');
+  const rawDay = Number(parts[2] ?? parts[0]) || 1;
+  const clampedDay = Math.min(Math.max(1, rawDay), maxDay);
+  return `${yearMonth}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+function processMonthlyRecurringItems() {
+  const currentMonth = getLocalYearMonth();
+  const rows = db
+    .prepare(
+      `SELECT id, user_id, category, start_date, end_date, title, amount, memo, categories, is_active, last_generated_month
+       FROM recurring_items
+       WHERE is_active = 1 AND last_generated_month < ?`
+    )
+    .all(currentMonth) as unknown as RecurringItemRow[];
+
+  if (rows.length === 0) return;
+
+  const insertItem = db.prepare(
+    `INSERT INTO calendar_items (user_id, category, start_date, end_date, title, amount, memo)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  );
+  const ensureCategory = db.prepare(
+    `INSERT OR IGNORE INTO calendar_categories (user_id, type, name) VALUES (?, ?, ?)`
+  );
+  const getCategoryId = db.prepare(
+    `SELECT id FROM calendar_categories WHERE user_id = ? AND type = ? AND name = ?`
+  );
+  const linkCategory = db.prepare(
+    `INSERT OR IGNORE INTO calendar_item_categories (item_id, category_id) VALUES (?, ?)`
+  );
+  const markGenerated = db.prepare(
+    `UPDATE recurring_items SET last_generated_month = ?, updated_at = datetime('now', 'localtime') WHERE id = ?`
+  );
+
+  for (const row of rows) {
+    const sDate = buildTargetDate(currentMonth, row.start_date);
+    const eDateRaw = buildTargetDate(currentMonth, row.end_date);
+    const eDate = sDate <= eDateRaw ? eDateRaw : sDate;
+
+    const info = insertItem.run(
+      row.user_id,
+      row.category,
+      sDate,
+      eDate,
+      row.title,
+      row.category === 'budget' ? row.amount : 0,
+      row.memo
+    );
+    const newItemId = Number(info.lastInsertRowid);
+
+    let catNames: string[] = [];
+    try {
+      const parsed = JSON.parse(row.categories);
+      if (Array.isArray(parsed)) {
+        catNames = parsed.map((c) => String(c).trim()).filter(Boolean);
+      }
+    } catch {
+      catNames = [];
+    }
+
+    for (const catName of catNames) {
+      ensureCategory.run(row.user_id, row.category, catName);
+      const catRow = getCategoryId.get(row.user_id, row.category, catName) as
+        | { id: number }
+        | undefined;
+      if (catRow) {
+        linkCategory.run(newItemId, catRow.id);
+      }
+    }
+
+    markGenerated.run(currentMonth, row.id);
+  }
+}
+
+app.get(
+  '/api/recurring-items',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    try {
+      const rows = db
+        .prepare(
+          `SELECT id, user_id, category, start_date, end_date, title, amount, memo, categories, is_active, last_generated_month
+           FROM recurring_items
+           WHERE user_id = ?
+           ORDER BY id DESC`
+        )
+        .all(req.user!.user_id) as unknown as RecurringItemRow[];
+
+      const items = rows.map((row) => {
+        let categories: string[] = [];
+        try {
+          const parsed = JSON.parse(row.categories);
+          if (Array.isArray(parsed)) categories = parsed.map(String);
+        } catch {
+          categories = [];
+        }
+        return { ...row, categories };
+      });
+      res.json({ items });
+    } catch {
+      res.status(500).json({ error: '반복 항목 조회 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.post(
+  '/api/recurring-items',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const {
+      category,
+      start_date,
+      end_date,
+      title,
+      amount = 0,
+      memo = '',
+      categories = [],
+      is_active = 1,
+    } = req.body as {
+      category?: 'budget' | 'schedule';
+      start_date?: string;
+      end_date?: string;
+      title?: string;
+      amount?: number;
+      memo?: string;
+      categories?: string[];
+      is_active?: number | boolean;
+    };
+
+    const trimmedTitle = (title ?? '').trim();
+    if (
+      (category !== 'budget' && category !== 'schedule') ||
+      !start_date ||
+      !end_date ||
+      !trimmedTitle
+    ) {
+      res.status(400).json({ error: '구분, 시작일, 종료일, 제목은 필수입니다.' });
+      return;
+    }
+
+    const numericAmount = Number(amount);
+    if (category === 'budget' && (!Number.isFinite(numericAmount) || numericAmount <= 0)) {
+      res.status(400).json({ error: '가게부 항목은 0보다 큰 금액이 필수입니다.' });
+      return;
+    }
+
+    const [sDate, eDate] = start_date <= end_date ? [start_date, end_date] : [end_date, start_date];
+    const cleanCats = Array.isArray(categories)
+      ? categories.map((c) => String(c).trim()).filter(Boolean)
+      : [];
+
+    try {
+      const info = db
+        .prepare(
+          `INSERT INTO recurring_items (user_id, category, start_date, end_date, title, amount, memo, categories, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          req.user!.user_id,
+          category,
+          sDate,
+          eDate,
+          trimmedTitle,
+          category === 'budget' ? Math.round(numericAmount) : 0,
+          String(memo).trim(),
+          JSON.stringify(cleanCats),
+          is_active ? 1 : 0
+        );
+      res.status(201).json({ id: Number(info.lastInsertRowid) });
+    } catch {
+      res.status(500).json({ error: '반복 항목 등록 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.put(
+  '/api/recurring-items/:id',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const id = Number(req.params.id);
+    const {
+      category,
+      start_date,
+      end_date,
+      title,
+      amount = 0,
+      memo = '',
+      categories = [],
+      is_active = 1,
+    } = req.body as {
+      category?: 'budget' | 'schedule';
+      start_date?: string;
+      end_date?: string;
+      title?: string;
+      amount?: number;
+      memo?: string;
+      categories?: string[];
+      is_active?: number | boolean;
+    };
+
+    const trimmedTitle = (title ?? '').trim();
+    if (
+      (category !== 'budget' && category !== 'schedule') ||
+      !start_date ||
+      !end_date ||
+      !trimmedTitle
+    ) {
+      res.status(400).json({ error: '구분, 시작일, 종료일, 제목은 필수입니다.' });
+      return;
+    }
+
+    const numericAmount = Number(amount);
+    if (category === 'budget' && (!Number.isFinite(numericAmount) || numericAmount <= 0)) {
+      res.status(400).json({ error: '가게부 항목은 0보다 큰 금액이 필수입니다.' });
+      return;
+    }
+
+    const [sDate, eDate] = start_date <= end_date ? [start_date, end_date] : [end_date, start_date];
+    const cleanCats = Array.isArray(categories)
+      ? categories.map((c) => String(c).trim()).filter(Boolean)
+      : [];
+
+    try {
+      const info = db
+        .prepare(
+          `UPDATE recurring_items
+           SET category = ?, start_date = ?, end_date = ?, title = ?, amount = ?, memo = ?, categories = ?, is_active = ?, updated_at = datetime('now', 'localtime')
+           WHERE id = ? AND user_id = ?`
+        )
+        .run(
+          category,
+          sDate,
+          eDate,
+          trimmedTitle,
+          category === 'budget' ? Math.round(numericAmount) : 0,
+          String(memo).trim(),
+          JSON.stringify(cleanCats),
+          is_active ? 1 : 0,
+          id,
+          req.user!.user_id
+        );
+      if (info.changes === 0) {
+        res.status(404).json({ error: '반복 항목을 찾을 수 없습니다.' });
+        return;
+      }
+      res.json({ updated: true });
+    } catch {
+      res.status(500).json({ error: '반복 항목 수정 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.delete(
+  '/api/recurring-items/:id',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const id = Number(req.params.id);
+    const info = db
+      .prepare('DELETE FROM recurring_items WHERE id = ? AND user_id = ?')
+      .run(id, req.user!.user_id);
+    res.json({ deleted: info.changes > 0 });
+  }
+);
+
+processMonthlyRecurringItems();
+setInterval(() => {
+  try {
+    processMonthlyRecurringItems();
+  } catch (err) {
+    console.error('Monthly recurring items error:', err);
+  }
+}, 60 * 60 * 1000);
 
 const distDir = path.resolve(process.cwd(), 'dist');
 const distIndex = path.join(distDir, 'index.html');

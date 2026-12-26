@@ -34,6 +34,7 @@ db.exec(`
     memo TEXT NOT NULL DEFAULT '',
     content TEXT NOT NULL DEFAULT '',
     mood TEXT NOT NULL DEFAULT '',
+    checked INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
@@ -59,7 +60,35 @@ db.exec(`
     FOREIGN KEY (item_id) REFERENCES calendar_items (id) ON DELETE CASCADE,
     FOREIGN KEY (category_id) REFERENCES calendar_categories (id) ON DELETE CASCADE
   );
+
+  -- 월별 반복 지출/일정 자동 등록 테이블
+  CREATE TABLE IF NOT EXISTS recurring_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    category TEXT NOT NULL CHECK (category IN ('budget', 'schedule')),
+    start_date TEXT NOT NULL,
+    end_date TEXT NOT NULL,
+    title TEXT NOT NULL,
+    amount INTEGER NOT NULL DEFAULT 0,
+    memo TEXT NOT NULL DEFAULT '',
+    categories TEXT NOT NULL DEFAULT '[]',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    last_generated_month TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_recurring_user
+    ON recurring_items (user_id, is_active);
 `);
+
+// 기존 calendar_items 테이블에 checked 컬럼이 없는 경우 추가
+const calendarCols = db
+  .prepare("PRAGMA table_info('calendar_items')")
+  .all() as Array<{ name: string }>;
+if (!calendarCols.some((c) => c.name === 'checked')) {
+  db.exec('ALTER TABLE calendar_items ADD COLUMN checked INTEGER NOT NULL DEFAULT 0;');
+}
 
 // 기존 DB에서 사용하지 않는 테이블 제거
 db.exec('DROP TABLE IF EXISTS my_diary;');

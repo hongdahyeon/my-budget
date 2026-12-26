@@ -18,6 +18,7 @@ interface CalendarItem {
   title: string;
   amount: number;
   memo: string;
+  checked?: number;
   categories?: CalendarCategory[];
 }
 
@@ -174,9 +175,24 @@ export function Dashboard({ user: _user }: DashboardProps) {
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
             오늘의 일정
           </p>
-          <p className="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-            {todaySchedules.length}건
-          </p>
+          <div className="mt-2 flex items-baseline gap-2">
+            <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+              {todaySchedules.length}건
+            </p>
+            {todaySchedules.length > 0 && (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  todaySchedules.every((s) => Boolean(s.checked))
+                    ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-300'
+                    : 'bg-amber-50 text-amber-600 dark:bg-amber-950/70 dark:text-amber-300'
+                }`}
+              >
+                {todaySchedules.every((s) => Boolean(s.checked))
+                  ? '모두 완료'
+                  : `${todaySchedules.filter((s) => Boolean(s.checked)).length}/${todaySchedules.length} 완료`}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -356,9 +372,24 @@ export function Dashboard({ user: _user }: DashboardProps) {
               <h3 className="text-base font-bold">금일 일정 (Todo)</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">{todayKey}</p>
             </div>
-            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400">
-              {todaySchedules.length}건
-            </span>
+            <div className="flex items-center gap-2">
+              {todaySchedules.length > 0 && (
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    todaySchedules.every((s) => Boolean(s.checked))
+                      ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-300'
+                      : 'bg-amber-50 text-amber-600 dark:bg-amber-950/70 dark:text-amber-300'
+                  }`}
+                >
+                  {todaySchedules.every((s) => Boolean(s.checked))
+                    ? '모두 완료'
+                    : `${todaySchedules.filter((s) => Boolean(s.checked)).length}/${todaySchedules.length} 완료`}
+                </span>
+              )}
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400">
+                {todaySchedules.length}건
+              </span>
+            </div>
           </div>
 
           {todaySchedules.length === 0 ? (
@@ -372,9 +403,19 @@ export function Dashboard({ user: _user }: DashboardProps) {
                   key={item.id}
                   className="flex items-start gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/40"
                 >
-                  <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                  <span
+                    className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
+                      item.checked ? 'bg-slate-400' : 'bg-emerald-500'
+                    }`}
+                  />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{item.title}</p>
+                    <p
+                      className={`truncate text-sm font-semibold ${
+                        item.checked ? 'text-slate-400 line-through dark:text-slate-500' : ''
+                      }`}
+                    >
+                      {item.title}
+                    </p>
                     {item.memo && (
                       <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                         {item.memo}

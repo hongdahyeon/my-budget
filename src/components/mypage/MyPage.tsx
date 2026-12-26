@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AuthUser } from '../../types/auth/auth.types';
 
 interface MyPageProps {
-  user: AuthUser;
+  user: AuthUser;ㅗ
   onUserUpdated?: (user: AuthUser) => void;
 }
 
@@ -14,6 +14,20 @@ interface TodayCalendarItem {
   title: string;
   amount: number;
   memo: string;
+  checked?: number;
+}
+
+interface RecurringItem {
+  id: number;
+  category: 'budget' | 'schedule';
+  start_date: string;
+  end_date: string;
+  title: string;
+  amount: number;
+  memo: string;
+  categories: string[];
+  is_active: number;
+  last_generated_month: string;
 }
 
 function getTodayDateKey(): string {
@@ -46,6 +60,22 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
 
   const [todayItems, setTodayItems] = useState<TodayCalendarItem[]>([]);
   const [loadingToday, setLoadingToday] = useState(true);
+
+  // 월별 반복 항목 상태
+  const [recurringItems, setRecurringItems] = useState<RecurringItem[]>([]);
+  const [loadingRecurring, setLoadingRecurring] = useState(true);
+  const [recModalOpen, setRecModalOpen] = useState(false);
+  const [editingRecId, setEditingRecId] = useState<number | null>(null);
+  const [recCategory, setRecCategory] = useState<'budget' | 'schedule'>('budget');
+  const [recStartDay, setRecStartDay] = useState<number>(() => new Date().getDate());
+  const [recEndDay, setRecEndDay] = useState<number>(() => new Date().getDate());
+  const [recTitle, setRecTitle] = useState('');
+  const [recAmount, setRecAmount] = useState('');
+  const [recCategories, setRecCategories] = useState('');
+  const [recMemo, setRecMemo] = useState('');
+  const [recActive, setRecActive] = useState(true);
+  const [recSaving, setRecSaving] = useState(false);
+  const [recError, setRecError] = useState('');
 
   const todayKey = useMemo(() => getTodayDateKey(), []);
 
@@ -80,6 +110,132 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
     () => todayItems.filter((item) => item.category === 'schedule'),
     [todayItems]
   );
+
+  const todayCheckedCount = useMemo(
+    () => todaySchedules.filter((item) => Boolean(item.checked)).length,
+    [todaySchedules]
+  );
+
+  const allTodaySchedulesDone =
+    todaySchedules.length > 0 && todayCheckedCount === todaySchedules.length;
+
+  const fetchRecurringItems = async () => {
+    setLoadingRecurring(true);
+    try {
+      const res = await fetch('/api/recurring-items', { credentials: 'include' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { items?: RecurringItem[] };
+      setRecurringItems(data.items ?? []);
+    } finally {
+      setLoadingRecurring(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchRecurringItems();
+  }, []);
+
+  const handleToggleTodaySchedule = async (item: TodayCalendarItem) => {
+    const nextChecked = item.checked ? 0 : 1;
+    setTodayItems((prev) =>
+      prev.map((row) => (row.id === item.id ? { ...row, checked: nextChecked } : row))
+    );
+    const res = await fetch(`/api/calendar/items/${item.id}/checked`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ checked: nextChecked }),
+    });
+    if (!res.ok) {
+      setTodayItems((prev) =>
+        prev.map((row) => (row.id === item.id ? { ...row, checked: item.checked } : row))
+      );
+    }
+  };
+
+  const openNewRecModal = () => {
+    const todayDay = new Date().getDate();
+    setEditingRecId(null);
+    setRecCategory('budget');
+    setRecStartDay(todayDay);
+    setRecEndDay(todayDay);
+    setRecTitle('');
+    setRecAmount('');
+    setRecCategories('');
+    setRecMemo('');
+    setRecActive(true);
+    setRecError('');
+    setRecModalOpen(true);
+  };
+
+  const openEditRecModal = (item: RecurringItem) => {
+    const sDay = Number(item.start_date.split('-')[2] || 1);
+    const eDay = Number(item.end_date.split('-')[2] || sDay);
+    setEditingRecId(item.id);
+    setRecCategory(item.category);
+    setRecStartDay(sDay);
+    setRecEndDay(eDay);
+    setRecTitle(item.title);
+    setRecAmount(item.amount ? item.amount.toLocaleString('ko-KR') : '');
+    setRecCategories(item.categories.join(', '));
+    setRecMemo(item.memo);
+    setRecActive(Boolean(item.is_active));
+    setRecError('');
+    setRecModalOpen(true);
+  };
+
+  const handleSaveRecurring = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecError('');
+    setRecSaving(true);
+    try {
+      const ym = todayKey.slice(0, 7);
+      const sDay = Math.min(31, Math.max(1, Number(recStartDay) || 1));
+      const eDay = Math.min(31, Math.max(1, Number(recEndDay) || sDay));
+      const payload = {
+        category: recCategory,
+        start_date: `${ym}-${String(sDay).padStart(2, '0')}`,
+        end_date: `${ym}-${String(eDay).padStart(2, '0')}`,
+        title: recTitle.trim(),
+        amount: recCategory === 'budget' ? Number(recAmount.replace(/,/g, '') || 0) : 0,
+        memo: recMemo.trim(),
+        categories: recCategories
+          .split(',')
+          .map((c) => c.trim())
+          .filter(Boolean),
+        is_active: recActive ? 1 : 0,
+      };
+      const url = editingRecId ? `/api/recurring-items/${editingRecId}` : '/api/recurring-items';
+      const method = editingRecId ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setRecError(data.error || '저장에 실패했습니다.');
+        return;
+      }
+      setRecModalOpen(false);
+      await fetchRecurringItems();
+    } catch {
+      setRecError('서버와 통신할 수 없습니다.');
+    } finally {
+      setRecSaving(false);
+    }
+  };
+
+  const handleDeleteRecurring = async (id: number) => {
+    const res = await fetch(`/api/recurring-items/${id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      setRecurringItems((prev) => prev.filter((item) => item.id !== id));
+    }
+  };
 
   const totalTodayBudget = useMemo(
     () => todayBudgets.reduce((sum, item) => sum + (item.amount || 0), 0),
@@ -364,9 +520,24 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
                 {todayKey} 기준
               </p>
             </div>
-            <span className="rounded-full bg-violet-50 px-2.5 py-0.5 text-xs font-semibold text-violet-600 dark:bg-violet-950/70 dark:text-violet-300">
-              {todaySchedules.length}건
-            </span>
+            <div className="flex items-center gap-2">
+              {todaySchedules.length > 0 && (
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    allTodaySchedulesDone
+                      ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-300'
+                      : 'bg-amber-50 text-amber-600 dark:bg-amber-950/70 dark:text-amber-300'
+                  }`}
+                >
+                  {allTodaySchedulesDone
+                    ? `모두 완료 (${todayCheckedCount}/${todaySchedules.length})`
+                    : `${todayCheckedCount}/${todaySchedules.length} 완료`}
+                </span>
+              )}
+              <span className="rounded-full bg-violet-50 px-2.5 py-0.5 text-xs font-semibold text-violet-600 dark:bg-violet-950/70 dark:text-violet-300">
+                {todaySchedules.length}건
+              </span>
+            </div>
           </div>
 
           <div className="mt-3 space-y-2">
@@ -380,24 +551,306 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
               </p>
             ) : (
               todaySchedules.map((item) => (
+                <label
+                  key={item.id}
+                  className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-100 px-3.5 py-2.5 text-xs transition hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50"
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(item.checked)}
+                    onChange={() => void handleToggleTodaySchedule(item)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={`font-semibold ${
+                        item.checked
+                          ? 'text-slate-400 line-through dark:text-slate-500'
+                          : 'text-slate-800 dark:text-slate-100'
+                      }`}
+                    >
+                      {item.title}
+                    </p>
+                    {item.memo && (
+                      <p className="mt-0.5 text-slate-500 dark:text-slate-400">
+                        {item.memo}
+                      </p>
+                    )}
+                  </div>
+                </label>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* 월별 반복 지출/일정 */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+            <div>
+              <h4 className="text-base font-bold">월별 반복 지출/일정</h4>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                매월 1일에 자동으로 달력에 등록됩니다.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openNewRecModal}
+              className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700"
+            >
+              + 반복 등록
+            </button>
+          </div>
+
+          <div className="mt-3 space-y-2">
+            {loadingRecurring ? (
+              <p className="py-4 text-center text-xs text-slate-400">
+                불러오는 중...
+              </p>
+            ) : recurringItems.length === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-400 dark:text-slate-500">
+                등록된 월별 반복 항목이 없습니다.
+              </p>
+            ) : (
+              recurringItems.map((item) => (
                 <div
                   key={item.id}
-                  className="rounded-xl border border-slate-100 px-3.5 py-2.5 text-xs dark:border-slate-800"
+                  className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 px-3.5 py-2.5 text-xs dark:border-slate-800"
                 >
-                  <p className="font-semibold text-slate-800 dark:text-slate-100">
-                    {item.title}
-                  </p>
-                  {item.memo && (
-                    <p className="mt-0.5 text-slate-500 dark:text-slate-400">
-                      {item.memo}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                          item.category === 'budget'
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                            : 'bg-violet-50 text-violet-700 dark:bg-violet-950/70 dark:text-violet-300'
+                        }`}
+                      >
+                        {item.category === 'budget' ? '가게부' : '일정표'}
+                      </span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-100">
+                        {item.title}
+                      </span>
+                      {!item.is_active && (
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-slate-800">
+                          비활성
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      매월 {Number(item.start_date.split('-')[2] || 1)}일
+                      {item.end_date !== item.start_date
+                        ? ` ~ ${Number(item.end_date.split('-')[2] || 1)}일`
+                        : ''}
+                      {item.category === 'budget'
+                        ? ` · ${item.amount.toLocaleString()}원`
+                        : ''}
                     </p>
-                  )}
+                    {item.categories.length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {item.categories.map((cat) => (
+                          <span
+                            key={cat}
+                            className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                          >
+                            #{cat}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {item.memo && (
+                      <p className="mt-1 text-slate-500 dark:text-slate-400">
+                        {item.memo}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openEditRecModal(item)}
+                      className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      수정
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteRecurring(item.id)}
+                      className="rounded-lg border border-rose-200 px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/60 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                    >
+                      삭제
+                    </button>
+                  </div>
                 </div>
               ))
             )}
           </div>
         </div>
       </div>
+
+      {/* 월별 반복 항목 등록/수정 모달 */}
+      {recModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <h4 className="text-base font-bold">
+                {editingRecId ? '월별 반복 항목 수정' : '월별 반복 항목 등록'}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setRecModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleSaveRecurring(e)} className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRecCategory('budget')}
+                  className={`rounded-xl border py-2 text-xs font-semibold transition ${
+                    recCategory === 'budget'
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  가게부
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecCategory('schedule')}
+                  className={`rounded-xl border py-2 text-xs font-semibold transition ${
+                    recCategory === 'schedule'
+                      ? 'border-violet-500 bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300'
+                      : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  일정표
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                    시작 일 (매월)
+                  </label>
+                  <select
+                    value={recStartDay}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setRecStartDay(val);
+                      if (recEndDay < val) setRecEndDay(val);
+                    }}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  >
+                    {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                      <option key={d} value={d}>
+                        매월 {d}일
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                    종료 일 (매월)
+                  </label>
+                  <select
+                    value={recEndDay}
+                    onChange={(e) => setRecEndDay(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  >
+                    {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                      <option key={d} value={d}>
+                        매월 {d}일
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  제목
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={recTitle}
+                  onChange={(e) => setRecTitle(e.target.value)}
+                  placeholder="예: 넷플릭스"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              {recCategory === 'budget' && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                    금액
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={recAmount}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/[^0-9]/g, '');
+                      setRecAmount(digits ? Number(digits).toLocaleString('ko-KR') : '');
+                    }}
+                    placeholder="17,000"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  카테고리 (쉼표로 구분)
+                </label>
+                <input
+                  type="text"
+                  value={recCategories}
+                  onChange={(e) => setRecCategories(e.target.value)}
+                  placeholder="예: 넷플릭스, 가족계정"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  메모
+                </label>
+                <input
+                  type="text"
+                  value={recMemo}
+                  onChange={(e) => setRecMemo(e.target.value)}
+                  placeholder="메모를 입력하세요"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={recActive}
+                  onChange={(e) => setRecActive(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                />
+                매월 1일 자동 등록 활성화
+              </label>
+              {recError && <p className="text-xs text-rose-500">{recError}</p>}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRecModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={recSaving}
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {recSaving ? '저장 중...' : '저장'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* 이름 수정 모달 */}
       {editOpen && (

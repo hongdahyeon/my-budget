@@ -33,6 +33,7 @@ interface CalendarEvent {
   amount: number;
   memo: string;
   content?: string;
+  checked?: number;
   mood?: string;
   categories: CategoryTag[];
 }
@@ -783,6 +784,28 @@ export function CalendarPage() {
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {ev.category === 'schedule' && (
+                          <input
+                            type="checkbox"
+                            checked={Boolean(ev.checked)}
+                            onChange={async () => {
+                              const nextChecked = ev.checked ? 0 : 1;
+                              setEvents((prev) =>
+                                prev.map((item) =>
+                                  item.id === ev.id ? { ...item, checked: nextChecked } : item
+                                )
+                              );
+                              await fetch(`/api/calendar/items/${ev.id}/checked`, {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                credentials: 'include',
+                                body: JSON.stringify({ checked: nextChecked }),
+                              });
+                            }}
+                            title="일정 완료 체크"
+                            className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 text-violet-600 focus:ring-violet-500"
+                          />
+                        )}
                         <span
                           className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                             ev.category === 'budget'
@@ -798,7 +821,13 @@ export function CalendarPage() {
                           {dateRangeText}
                         </span>
                       </div>
-                      <p className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                      <p
+                        className={`truncate font-semibold ${
+                          ev.category === 'schedule' && ev.checked
+                            ? 'text-slate-400 line-through dark:text-slate-500'
+                            : 'text-slate-800 dark:text-slate-100'
+                        }`}
+                      >
                         {ev.title}
                         {ev.category === 'budget' && ev.amount > 0
                           ? ` · ${ev.amount.toLocaleString('ko-KR')}원`
