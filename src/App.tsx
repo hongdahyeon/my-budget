@@ -28,6 +28,8 @@ export default function App() {
   const [dbConnected, setDbConnected] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [adminMenuOpen, setAdminMenuOpen] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
 
@@ -356,6 +358,42 @@ export default function App() {
                   >
                     사용자 관리
                   </button>
+                  <button
+                    type="button"
+                    disabled={backingUp}
+                    onClick={async () => {
+                      setBackingUp(true);
+                      setBackupNotice(null);
+                      try {
+                        const res = await fetch('/api/admin/backup', {
+                          method: 'POST',
+                          credentials: 'include',
+                        });
+                        const data = (await res.json()) as {
+                          ok?: boolean;
+                          filename?: string;
+                          error?: string;
+                        };
+                        if (!res.ok || !data.ok) {
+                          setBackupNotice(data.error ?? 'DB 백업 실패');
+                        } else {
+                          setBackupNotice(`백업 완료: ${data.filename}`);
+                        }
+                      } catch {
+                        setBackupNotice('DB 백업 요청 중 오류');
+                      } finally {
+                        setBackingUp(false);
+                      }
+                    }}
+                    className="mt-0.5 flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <span>{backingUp ? 'DB 백업 중...' : 'DB 백업'}</span>
+                  </button>
+                  {backupNotice && (
+                    <p className="mt-1 px-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      {backupNotice}
+                    </p>
+                  )}
                 </div>
               )}
             </div>

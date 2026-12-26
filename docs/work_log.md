@@ -7,6 +7,19 @@
 
 ---
 
+## 2026-12-26
+
+- **수정한 파일**: `server/index.ts`, `src/App.tsx`
+  - 관리자 전용 `POST /api/admin/backup` API 추가 (`data/my-budget.db`를 `data/backup/my-budget-YYYYMMDD.md`로 백업)
+  - 헤더 관리자 설정 드롭다운 메뉴에 `DB 백업` 버튼 및 백업 결과 안내 추가
+- **수정한 파일**: `src/components/calendar/CalendarPage.tsx`
+  - 다이어리 입력 완료된 날짜 셀에 다이어리 아이콘 표시
+  - 날짜별 가게부(`budget`) 총 누적 사용 금액을 달력 날짜 셀에 합산 표시
+  - 달력 날짜 셀 항목이 많을 경우 월별 최대 2건(주별 최대 5건)만 표시하고 나머지는 `..n건`으로 축약 표시
+  - 우측 선택 날짜 패널의 최대 높이를 고정하고 내부 목록에 스크롤(`overflow-y-auto`) 적용
+- **수정한 파일**: `docs/todo_list.md`, `docs/work_log.md`
+  - 완료된 15~19번 항목 체크 및 작업 일지 기록
+
 ## 2026-12-22
 
 - **삭제한 파일**: `src/components/entries/EntriesPage.tsx`
