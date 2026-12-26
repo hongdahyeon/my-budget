@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AuthUser } from '../../types/auth/auth.types';
 
 interface MyPageProps {
-  user: AuthUser;ㅗ
+  user: AuthUser;
   onUserUpdated?: (user: AuthUser) => void;
 }
 
