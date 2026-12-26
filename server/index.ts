@@ -48,6 +48,39 @@ app.get('/api/users', requireRole('admin'), (_req, res) => {
   }
 });
 
+// 관리자 전용: data/my-budget.db 파일을 data/backup/my-budget-YYYYMMDD.md로 백업
+app.post('/api/admin/backup', requireRole('admin'), (_req, res) => {
+  try {
+    const dbPath = path.resolve(process.cwd(), 'data', 'my-budget.db');
+    if (!fs.existsSync(dbPath)) {
+      res.status(404).json({ error: '원본 DB 파일을 찾을 수 없습니다.' });
+      return;
+    }
+
+    const backupDir = path.resolve(process.cwd(), 'data', 'backup');
+    fs.mkdirSync(backupDir, { recursive: true });
+
+    const now = new Date();
+    const yyyy = String(now.getFullYear());
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const filename = `my-budget-${yyyy}${mm}${dd}.md`;
+    const destPath = path.join(backupDir, filename);
+
+    // WAL 내용을 메인 DB 파일에 반영한 뒤 복사
+    try {
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch {
+      // WAL 모드가 아니어도 무시하고 복사 진행
+    }
+
+    fs.copyFileSync(dbPath, destPath);
+    res.json({ ok: true, filename, path: `data/backup/${filename}` });
+  } catch {
+    res.status(500).json({ error: 'DB 백업 중 오류가 발생했습니다.' });
+  }
+});
+
 // 달력 카테고리(가게부/일정표 분리) CRUD API
 app.get(
   '/api/calendar/categories',

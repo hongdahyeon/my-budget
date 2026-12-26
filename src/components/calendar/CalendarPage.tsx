@@ -601,6 +601,19 @@ export function CalendarPage() {
               const dayEvents = filteredEvents.filter(
                 (ev) => dateKey >= ev.start_date && dateKey <= ev.end_date
               );
+              const hasDiary = events.some(
+                (ev) => ev.category === 'diary' && ev.start_date === dateKey
+              );
+              const dayBudgetTotal = dayEvents.reduce(
+                (sum, ev) =>
+                  ev.category === 'budget' && ev.amount > 0
+                    ? sum + ev.amount
+                    : sum,
+                0
+              );
+              const maxVisible = viewMode === 'month' ? 2 : 5;
+              const visibleEvents = dayEvents.slice(0, maxVisible);
+              const hiddenCount = dayEvents.length - visibleEvents.length;
               const dayOfWeek = date.getDay();
 
               return (
@@ -628,22 +641,51 @@ export function CalendarPage() {
                       : ''
                   }`}
                 >
-                  <span
-                    className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
-                      isToday
-                        ? 'bg-blue-600 text-white'
-                        : dayOfWeek === 0
-                          ? 'text-rose-500'
-                          : dayOfWeek === 6
-                            ? 'text-blue-500'
-                            : ''
-                    }`}
-                  >
-                    {date.getDate()}
-                  </span>
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span
+                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                        isToday
+                          ? 'bg-blue-600 text-white'
+                          : dayOfWeek === 0
+                            ? 'text-rose-500'
+                            : dayOfWeek === 6
+                              ? 'text-blue-500'
+                              : ''
+                      }`}
+                    >
+                      {date.getDate()}
+                    </span>
+
+                    <div className="flex min-w-0 items-center gap-1">
+                      {dayBudgetTotal > 0 && (
+                        <span className="truncate text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                          {dayBudgetTotal.toLocaleString('ko-KR')}원
+                        </span>
+                      )}
+                      {hasDiary && (
+                        <span
+                          title="다이어리 작성됨"
+                          aria-label="다이어리 작성됨"
+                          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-indigo-100 text-indigo-600 dark:bg-indigo-950/80 dark:text-indigo-300"
+                        >
+                          <svg
+                            className="h-2.5 w-2.5"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                          </svg>
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
                   <div className="mt-1.5 w-full space-y-1">
-                    {dayEvents.map((ev) => (
+                    {visibleEvents.map((ev) => (
                       <div
                         key={ev.id}
                         className={`truncate rounded px-1.5 py-0.5 text-[11px] font-medium ${
@@ -660,6 +702,11 @@ export function CalendarPage() {
                           : ''}
                       </div>
                     ))}
+                    {hiddenCount > 0 && (
+                      <div className="px-1 text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+                        ..{hiddenCount}건
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -668,7 +715,7 @@ export function CalendarPage() {
         </div>
 
         {/* 우측: 선택된 날짜 목록 패널 및 (+) 등록 버튼 */}
-        <aside className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <aside className="flex max-h-[540px] flex-col rounded-2xl border border-slate-200 bg-white p-4 lg:h-[680px] lg:max-h-[680px] dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
             <div className="min-w-0">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -715,7 +762,7 @@ export function CalendarPage() {
             </div>
           </div>
 
-          <div className="mt-3 flex-1 space-y-2 overflow-y-auto">
+          <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
             {selectedEvents.length === 0 ? (
               <p className="py-10 text-center text-xs text-slate-400 dark:text-slate-500">
                 등록된 항목이 없습니다.
