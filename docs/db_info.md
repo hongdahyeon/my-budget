@@ -8,7 +8,7 @@
 
 ## 2. `calendar_items`
 - **설명**: 달력에 표시되는 가게부, 일정표, 다이어리 항목 통합 저장
-- **주요 컬럼**: `id` (PK), `user_id`, `category` (`'budget' | 'schedule' | 'diary'`), `start_date`, `end_date`, `title`, `amount` (INTEGER), `memo`, `content` (다이어리 CKEditor 본문), `mood`, `created_at`, `updated_at`
+- **주요 컬럼**: `id` (PK), `user_id`, `category` (`'budget' | 'schedule' | 'diary'`), `start_date`, `end_date`, `title`, `amount` (INTEGER), `memo`, `content` (다이어리 CKEditor 본문), `mood`, `checked` (일정표 달성여부, `0 | 1`), `created_at`, `updated_at`
 - **인덱스**: `idx_calendar_user_range (user_id, start_date, end_date)`
 
 ## 3. `calendar_categories`
@@ -19,4 +19,9 @@
 ## 4. `calendar_item_categories`
 - **설명**: `calendar_items`와 `calendar_categories` 간의 다대다(N:M) 매핑
 - **주요 컬럼**: `item_id` (PK, FK → `calendar_items.id` ON DELETE CASCADE), `category_id` (PK, FK → `calendar_categories.id` ON DELETE CASCADE)
+
+## 5. `recurring_items`
+- **설명**: 월별 반복 지출/일정 정보 저장 (매월 1일 `calendar_items`로 자동 등록)
+- **주요 컬럼**: `id` (PK), `user_id`, `category` (`'budget' | 'schedule'`), `start_date`, `end_date`, `title`, `amount` (INTEGER), `memo`, `categories` (JSON 문자열), `is_active` (`0 | 1`), `last_generated_month` (`YYYY-MM`), `created_at`, `updated_at`
+- **인덱스**: `idx_recurring_user (user_id, is_active)`
 

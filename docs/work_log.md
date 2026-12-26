@@ -9,6 +9,20 @@
 
 ## 2026-12-26
 
+- **수정한 파일**: `server/db.ts`, `server/index.ts`
+  - 월별 반복 지출/일정 자동 등록을 위한 `recurring_items` 테이블 추가 및 매월 1일 자동 등록(`processMonthlyRecurringItems`) 로직 구현
+  - `/api/recurring-items` (`GET`, `POST`, `PUT`, `DELETE`) CRUD API 추가
+  - `calendar_items` 테이블에 `checked` 컬럼 추가 및 `PATCH /api/calendar/items/:id/checked` API 추가
+  - 프로덕션 정적 파일 catch-all 미들웨어(`distIndex`)를 모든 API 라우트 아래로 이동하여 API 정상 응답 보장
+- **수정한 파일**: `src/components/mypage/MyPage.tsx`
+  - 월별 반복 지출/일정 조회·등록·수정·삭제 UI 및 팝업(매월 1~31일 선택, 금액 천 단위 콤마 자동 포맷팅) 추가
+  - 오늘 나의 할일 목록에 `checked` 체크박스 토글 및 금일 일정 완료 현황 배지 추가
+- **수정한 파일**: `src/components/calendar/CalendarPage.tsx`, `src/components/dashboard/Dashboard.tsx`
+  - 캘린더 우측 패널 일정표 항목에 `checked` 체크박스 토글 및 완료 취소선 표시 추가
+  - 대시보드 오늘의 일정 KPI 카드 및 금일 일정(Todo) 영역에 금일 일정 완료 현황 배지 및 완료 표시 추가
+- **수정한 파일**: `docs/todo_list.md`, `docs/work_log.md`
+  - 완료된 20~21번 항목 체크 및 작업 일지 기록
+
 - **수정한 파일**: `server/index.ts`, `src/App.tsx`
   - 관리자 전용 `POST /api/admin/backup` API 추가 (`data/my-budget.db`를 `data/backup/my-budget-YYYYMMDD.md`로 백업)
   - 헤더 관리자 설정 드롭다운 메뉴에 `DB 백업` 버튼 및 백업 결과 안내 추가
