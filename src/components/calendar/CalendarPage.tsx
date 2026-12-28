@@ -592,123 +592,233 @@ export function CalendarPage() {
             ))}
           </div>
 
-          <div className="grid grid-cols-7">
-            {days.map((date) => {
-              const dateKey = formatDateKey(date);
-              const isCurrentMonth =
-                date.getMonth() === currentDate.getMonth();
-              const isToday = dateKey === todayKey;
-              const isSelected = selectedDateSet.has(dateKey);
-              const dayEvents = filteredEvents.filter(
-                (ev) => dateKey >= ev.start_date && dateKey <= ev.end_date
-              );
-              const hasDiary = events.some(
-                (ev) => ev.category === 'diary' && ev.start_date === dateKey
-              );
-              const dayBudgetTotal = dayEvents.reduce(
-                (sum, ev) =>
-                  ev.category === 'budget' && ev.amount > 0
-                    ? sum + ev.amount
-                    : sum,
-                0
-              );
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {Array.from({ length: Math.ceil(days.length / 7) }, (_, weekIdx) => {
+              const weekDays = days.slice(weekIdx * 7, weekIdx * 7 + 7);
+              const weekStartKey = formatDateKey(weekDays[0]);
+              const weekEndKey = formatDateKey(weekDays[weekDays.length - 1]);
               const maxVisible = viewMode === 'month' ? 2 : 5;
-              const visibleEvents = dayEvents.slice(0, maxVisible);
-              const hiddenCount = dayEvents.length - visibleEvents.length;
-              const dayOfWeek = date.getDay();
+
+              // 이 주에 걸치는 일정들을 시작일/길이 순으로 정렬
+              const weekSegments = filteredEvents
+                .filter(
+                  (ev) => ev.start_date <= weekEndKey && ev.end_date >= weekStartKey
+                )
+                .map((ev) => {
+                  const startCol =
+                    ev.start_date <= weekStartKey
+                      ? 0
+                      : weekDays.findIndex(
+                          (d) => formatDateKey(d) === ev.start_date
+                        );
+                  const endCol =
+                    ev.end_date >= weekEndKey
+                      ? 6
+                      : weekDays.findIndex(
+                          (d) => formatDateKey(d) === ev.end_date
+                        );
+                  return {
+                    ev,
+                    startCol: Math.max(0, startCol),
+                    endCol: Math.max(0, endCol),
+                    continuesFromPrev: ev.start_date < weekStartKey,
+                    continuesToNext: ev.end_date > weekEndKey,
+                  };
+                })
+                .sort((a, b) => {
+                  if (a.startCol !== b.startCol) return a.startCol - b.startCol;
+                  return b.endCol - b.startCol - (a.endCol - a.startCol);
+                });
+
+              // 레인(행) 배정: 겹치지 않는 일정은 같은 레인에 배치
+              const lanes: Array<typeof weekSegments> = [];
+              const laneOccupied: Array<boolean[]> = [];
+              const hiddenCounts = Array(7).fill(0);
+
+              for (const seg of weekSegments) {
+                let placedLane = -1;
+                for (let l = 0; l < lanes.length; l++) {
+                  const occupied = laneOccupied[l];
+                  let canPlace = true;
+                  for (let c = seg.startCol; c <= seg.endCol; c++) {
+                    if (occupied[c]) {
+                      canPlace = false;
+                      break;
+                    }
+                  }
+                  if (canPlace) {
+                    placedLane = l;
+                    break;
+                  }
+                }
+                if (placedLane === -1) {
+                  placedLane = lanes.length;
+                  lanes.push([]);
+                  laneOccupied.push(Array(7).fill(false));
+                }
+                lanes[placedLane].push(seg);
+                for (let c = seg.startCol; c <= seg.endCol; c++) {
+                  laneOccupied[placedLane][c] = true;
+                  if (placedLane >= maxVisible) {
+                    hiddenCounts[c] += 1;
+                  }
+                }
+              }
+
+              const visibleLanes = lanes.slice(0, maxVisible);
 
               return (
-                <div
-                  key={dateKey}
-                  role="button"
-                  tabIndex={0}
-                  onMouseDown={() => handleDateMouseDown(dateKey)}
-                  onMouseEnter={() => handleDateMouseEnter(dateKey)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelectedDates([dateKey]);
-                    }
-                  }}
-                  className={`flex cursor-pointer flex-col items-start border-b border-r border-slate-100 p-2 text-left transition dark:border-slate-800 ${
-                    viewMode === 'month' ? 'min-h-24' : 'min-h-48'
-                  } ${
-                    isSelected
-                      ? 'bg-blue-50 ring-1 ring-inset ring-blue-400 dark:bg-blue-950/50 dark:ring-blue-600'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
-                  } ${
-                    viewMode === 'month' && !isCurrentMonth && !isSelected
-                      ? 'bg-slate-50/60 text-slate-400 dark:bg-slate-950/40 dark:text-slate-600'
-                      : ''
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between gap-1">
-                    <span
-                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                        isToday
-                          ? 'bg-blue-600 text-white'
-                          : dayOfWeek === 0
-                            ? 'text-rose-500'
-                            : dayOfWeek === 6
-                              ? 'text-blue-500'
+                <div key={weekStartKey} className="relative">
+                  {/* 날짜 셀 그리드 */}
+                  <div className="grid grid-cols-7">
+                    {weekDays.map((date, colIdx) => {
+                      const dateKey = formatDateKey(date);
+                      const isCurrentMonth =
+                        date.getMonth() === currentDate.getMonth();
+                      const isToday = dateKey === todayKey;
+                      const isSelected = selectedDateSet.has(dateKey);
+                      const dayEvents = filteredEvents.filter(
+                        (ev) =>
+                          dateKey >= ev.start_date && dateKey <= ev.end_date
+                      );
+                      const hasDiary = events.some(
+                        (ev) =>
+                          ev.category === 'diary' && ev.start_date === dateKey
+                      );
+                      const dayBudgetTotal = dayEvents.reduce(
+                        (sum, ev) =>
+                          ev.category === 'budget' && ev.amount > 0
+                            ? sum + ev.amount
+                            : sum,
+                        0
+                      );
+                      const dayOfWeek = date.getDay();
+                      const hiddenCount = hiddenCounts[colIdx];
+
+                      return (
+                        <div
+                          key={dateKey}
+                          role="button"
+                          tabIndex={0}
+                          onMouseDown={() => handleDateMouseDown(dateKey)}
+                          onMouseEnter={() => handleDateMouseEnter(dateKey)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedDates([dateKey]);
+                            }
+                          }}
+                          className={`flex cursor-pointer flex-col items-start justify-between border-r border-slate-100 p-2 text-left transition last:border-r-0 dark:border-slate-800 ${
+                            viewMode === 'month' ? 'min-h-28' : 'min-h-52'
+                          } ${
+                            isSelected
+                              ? 'bg-blue-50 ring-1 ring-inset ring-blue-400 dark:bg-blue-950/50 dark:ring-blue-600'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          } ${
+                            viewMode === 'month' &&
+                            !isCurrentMonth &&
+                            !isSelected
+                              ? 'bg-slate-50/60 text-slate-400 dark:bg-slate-950/40 dark:text-slate-600'
                               : ''
-                      }`}
-                    >
-                      {date.getDate()}
-                    </span>
-
-                    <div className="flex min-w-0 items-center gap-1">
-                      {dayBudgetTotal > 0 && (
-                        <span className="truncate text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-                          {dayBudgetTotal.toLocaleString('ko-KR')}원
-                        </span>
-                      )}
-                      {hasDiary && (
-                        <span
-                          title="다이어리 작성됨"
-                          aria-label="다이어리 작성됨"
-                          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-indigo-100 text-indigo-600 dark:bg-indigo-950/80 dark:text-indigo-300"
+                          }`}
                         >
-                          <svg
-                            className="h-2.5 w-2.5"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2.2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
-                          </svg>
-                        </span>
-                      )}
-                    </div>
+                          <div className="flex w-full items-center justify-between gap-1">
+                            <span
+                              className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                                isToday
+                                  ? 'bg-blue-600 text-white'
+                                  : dayOfWeek === 0
+                                    ? 'text-rose-500'
+                                    : dayOfWeek === 6
+                                      ? 'text-blue-500'
+                                      : ''
+                              }`}
+                            >
+                              {date.getDate()}
+                            </span>
+
+                            <div className="flex min-w-0 items-center gap-1">
+                              {dayBudgetTotal > 0 && (
+                                <span className="truncate text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                                  {dayBudgetTotal.toLocaleString('ko-KR')}원
+                                </span>
+                              )}
+                              {hasDiary && (
+                                <span
+                                  title="다이어리 작성됨"
+                                  aria-label="다이어리 작성됨"
+                                  className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-indigo-100 text-indigo-600 dark:bg-indigo-950/80 dark:text-indigo-300"
+                                >
+                                  <svg
+                                    className="h-2.5 w-2.5"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  >
+                                    <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                                  </svg>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {hiddenCount > 0 && (
+                            <div className="px-1 text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+                              ..{hiddenCount}건
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
 
-                  <div className="mt-1.5 w-full space-y-1">
-                    {visibleEvents.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className={`truncate rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                          ev.category === 'budget'
-                            ? 'bg-blue-100/80 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300'
-                            : ev.category === 'schedule'
-                              ? 'bg-violet-100/80 text-violet-700 dark:bg-violet-950/80 dark:text-violet-300'
-                              : 'bg-indigo-100/80 text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300'
-                        }`}
-                      >
-                        {ev.title}
-                        {ev.category === 'budget' && ev.amount > 0
-                          ? ` (${ev.amount.toLocaleString('ko-KR')}원)`
-                          : ''}
-                      </div>
-                    ))}
-                    {hiddenCount > 0 && (
-                      <div className="px-1 text-[10px] font-semibold text-slate-400 dark:text-slate-500">
-                        ..{hiddenCount}건
-                      </div>
-                    )}
-                  </div>
+                  {/* 연결된 일정 바 오버레이 */}
+                  {visibleLanes.length > 0 && (
+                    <div className="pointer-events-none absolute inset-x-0 top-9 space-y-1">
+                      {visibleLanes.map((lane, laneIdx) => (
+                        <div key={laneIdx} className="grid grid-cols-7">
+                          {lane.map((seg) => {
+                            const {
+                              ev,
+                              startCol,
+                              endCol,
+                              continuesFromPrev,
+                              continuesToNext,
+                            } = seg;
+                            const span = endCol - startCol + 1;
+                            const colorClass =
+                              ev.category === 'budget'
+                                ? 'bg-blue-100/90 text-blue-700 dark:bg-blue-950/90 dark:text-blue-300'
+                                : ev.category === 'schedule'
+                                  ? 'bg-violet-100/90 text-violet-700 dark:bg-violet-950/90 dark:text-violet-300'
+                                  : 'bg-indigo-100/90 text-indigo-700 dark:bg-indigo-950/90 dark:text-indigo-300';
+
+                            return (
+                              <div
+                                key={`${ev.id}-${startCol}`}
+                                style={{
+                                  gridColumn: `${startCol + 1} / span ${span}`,
+                                }}
+                                className={`truncate px-1.5 py-0.5 text-[11px] font-medium ${colorClass} ${
+                                  continuesFromPrev ? 'ml-0' : 'ml-1.5 rounded-l'
+                                } ${
+                                  continuesToNext ? 'mr-0' : 'mr-1.5 rounded-r'
+                                }`}
+                              >
+                                {ev.title}
+                                {ev.category === 'budget' && ev.amount > 0
+                                  ? ` (${ev.amount.toLocaleString('ko-KR')}원)`
+                                  : ''}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}
