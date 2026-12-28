@@ -7,6 +7,11 @@
 
 ---
 
+## 2026-12-27
+
+- **수정한 파일**: `src/components/calendar/CalendarPage.tsx`
+  - 캘린더 날짜 셀의 최소 높이(`min-h-24` → `min-h-28`, `min-h-48` → `min-h-52`)를 조정하여 일정 바 오버레이와 하단 `..n건` 축약 텍스트가 겹치는 CSS 문제 해결
+
 ## 2026-12-26
 
 - **수정한 파일**: `server/db.ts`, `server/index.ts`
