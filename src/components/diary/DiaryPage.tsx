@@ -10,17 +10,11 @@ import {
 } from 'ckeditor5';
 import 'ckeditor5/ckeditor5.css';
 
-interface DiaryItem {
-  id: number;
-  diary_date: string;
-  title: string;
-  content: string;
-  category: string;
-  image_path: string;
-}
-
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
-const DIARY_CATEGORIES = ['일상', '감사', '여행', '감정', '메모'];
+import {
+  DIARY_CATEGORIES,
+  WEEKDAYS,
+  type DiaryItem,
+} from '../../types/diary/diary.types';
 
 function formatDateKey(d: Date): string {
   const y = d.getFullYear();

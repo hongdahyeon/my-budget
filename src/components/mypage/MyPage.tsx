@@ -1,55 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AuthUser } from '../../types/auth/auth.types';
-
-interface MyPageProps {
-  user: AuthUser;
-  onUserUpdated?: (user: AuthUser) => void;
-}
-
-interface TodayCalendarItem {
-  id: number;
-  category: 'budget' | 'schedule';
-  start_date: string;
-  end_date: string;
-  title: string;
-  amount: number;
-  memo: string;
-  checked?: number;
-}
-
-interface RecurringItem {
-  id: number;
-  category: 'budget' | 'schedule';
-  start_date: string;
-  end_date: string;
-  title: string;
-  amount: number;
-  memo: string;
-  categories: string[];
-  is_active: number;
-  last_generated_month: string;
-}
-
-type BudgetPeriodType = 'weekly' | 'monthly' | 'yearly';
-
-interface BudgetLimitItem {
-  period_type: BudgetPeriodType;
-  limit_amount: number;
-  alert_percent: number;
-  spent_amount: number;
-  usage_percent: number;
-  is_alert: boolean;
-  period_start: string;
-  period_end: string;
-}
-
-const PERIOD_LABELS: Record<BudgetPeriodType, string> = {
-  weekly: '주별',
-  monthly: '월별',
-  yearly: '연도별',
-};
-
-const PERIOD_ORDER: BudgetPeriodType[] = ['weekly', 'monthly', 'yearly'];
+import {
+  PERIOD_LABELS,
+  PERIOD_ORDER,
+  type BudgetLimitItem,
+  type BudgetPeriodType,
+  type MyPageProps,
+  type RecurringItem,
+  type TodayCalendarItem,
+} from '../../types/mypage/mypage.types';
 
 function getTodayDateKey(): string {
   const now = new Date();

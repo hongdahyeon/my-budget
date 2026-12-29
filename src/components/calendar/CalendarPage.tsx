@@ -14,49 +14,20 @@ import {
 } from 'ckeditor5';
 import 'ckeditor5/ckeditor5.css';
 
-type ViewMode = 'month' | 'week';
-type EventCategory = 'budget' | 'schedule' | 'diary';
-type FilterMode = 'all' | 'budget' | 'schedule';
-
-interface CategoryTag {
-  id: number;
-  type: EventCategory;
-  name: string;
-  usage_count?: number;
-}
-
-interface CalendarEvent {
-  id: number;
-  category: EventCategory;
-  start_date: string; // YYYY-MM-DD
-  end_date: string; // YYYY-MM-DD
-  title: string;
-  amount: number;
-  memo: string;
-  content?: string;
-  checked?: number;
-  mood?: string;
-  categories: CategoryTag[];
-}
-
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
-const DIARY_MOODS = [
-  { label: '행복', icon: '😊' },
-  { label: '보통', icon: '😐' },
-  { label: '피곤', icon: '😴' },
-  { label: '슬픔', icon: '😢' },
-  { label: '화남', icon: '😠' },
-] as const;
+import {
+  CATEGORY_LABEL,
+  DIARY_MOODS,
+  WEEKDAYS,
+  type CalendarEvent,
+  type CategoryTag,
+  type EventCategory,
+  type FilterMode,
+  type ViewMode,
+} from '../../types/calendar/calendar.types';
 
 function getMoodIcon(mood: string): string {
   return DIARY_MOODS.find((item) => item.label === mood)?.icon ?? '😐';
 }
-
-const CATEGORY_LABEL: Record<EventCategory, string> = {
-  budget: '가게부',
-  schedule: '일정표',
-  diary: '다이어리',
-};
 
 // Date 객체를 'YYYY-MM-DD' 형식의 문자열 키로 변환
 function formatDateKey(date: Date): string {

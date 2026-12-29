@@ -30,3 +30,11 @@ export interface AuthResponse {
   available?: boolean;
   error?: string;
 }
+
+/** 로그인 모달 props */
+export interface LoginModalProps {
+  onAuthenticated: (user: AuthUser) => void;
+}
+
+/** 아이디 기억하기 로컬 스토리지 키 */
+export const REMEMBER_ID_KEY = 'my_budget_remember_user_id';
