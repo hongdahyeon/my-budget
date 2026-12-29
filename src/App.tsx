@@ -5,38 +5,14 @@ import { Dashboard } from './components/dashboard/Dashboard';
 import { MyPage } from './components/mypage/MyPage';
 import { UsersPage } from './components/users/UsersPage';
 import type { AuthUser, UserRole } from './types/auth/auth.types';
-
-type MenuKey = 'dashboard' | 'users' | 'mypage' | 'calendar';
-
-// 메뉴 키별 헤더 타이틀 매핑 상수
-const MENU_TITLES: Record<MenuKey, string> = {
-  dashboard: '대시보드',
-  users: '사용자 관리',
-  mypage: '마이페이지',
-  calendar: '캘린더',
-};
-
-interface NotificationItem {
-  id: number;
-  title: string;
-  start_date: string;
-  end_date: string;
-  checked?: number;
-}
-
-interface BudgetLimitAlert {
-  period_type: 'weekly' | 'monthly' | 'yearly';
-  limit_amount: number;
-  alert_percent: number;
-  spent_amount: number;
-  usage_percent: number;
-}
-
-const BUDGET_PERIOD_LABELS: Record<BudgetLimitAlert['period_type'], string> = {
-  weekly: '주별',
-  monthly: '월별',
-  yearly: '연도별',
-};
+import {
+  BUDGET_PERIOD_LABELS,
+  HEALTH_POLL_INTERVAL_MS,
+  MENU_TITLES,
+  type BudgetLimitAlert,
+  type MenuKey,
+  type NotificationItem,
+} from './types/app.types';
 
 function getTodayYmd(): string {
   const now = new Date();
@@ -45,8 +21,6 @@ function getTodayYmd(): string {
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
-
-const HEALTH_POLL_INTERVAL_MS = 60_000;
 
 /** 앱 전체 레이아웃 셸, 인증 분기, 상단 헤더 아이콘 메뉴 전환을 담당하는 루트 컴포넌트 */
 export default function App() {

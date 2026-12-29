@@ -1,11 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { AuthResponse, AuthUser, UserRole } from '../../types/auth/auth.types';
-
-interface LoginModalProps {
-  onAuthenticated: (user: AuthUser) => void;
-}
-
-const REMEMBER_ID_KEY = 'my_budget_remember_user_id';
+import {
+  REMEMBER_ID_KEY,
+  type AuthResponse,
+  type LoginModalProps,
+  type UserRole,
+} from '../../types/auth/auth.types';
 
 /** 로그인 및 회원가입 오버레이 모달을 제공하는 인증 컴포넌트 */
 export function LoginModal({ onAuthenticated }: LoginModalProps) {

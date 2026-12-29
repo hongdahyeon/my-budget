@@ -53,7 +53,8 @@ my-budget/
 
 1. **화면 컴포넌트 (`src/components/<domain>/<PageName>.tsx`)**
    - 실제 UI, 폼 상태, API 호출(`credentials: 'include'`)은 해당 컴포넌트 내부에 둡니다.
-   - 필요 시 도메인별 타입은 `src/types/<domain>/`에 분리합니다.
+   - 컴포넌트에서 사용하는 `interface`, `type`, `const` 상수는 컴포넌트 내부에 두지 않고 `src/types/` 하위에 분리합니다.
+   - `src/types/` 하위 경로와 depth는 컴포넌트 경로를 따릅니다. (예: `src/App.tsx` → `src/types/app.types.ts`, `src/components/<domain>/<PageName>.tsx` → `src/types/<domain>/<domain>.types.ts`)
 2. **인증·권한 (`server/auth.ts`, `src/types/auth/auth.types.ts`)**
    - 로그인 여부가 필요하면 `requireAuth`, 관리자 전용이면 `requireRole('admin')` 미들웨어를 사용합니다.
    - 역할 체계는 `admin` / `user`를 유지합니다.

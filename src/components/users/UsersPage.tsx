@@ -1,13 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { UserRole } from '../../types/auth/auth.types';
-
-interface UserRow {
-  id: number;
-  user_id: string;
-  name: string;
-  role: UserRole;
-  created_at: string;
-}
+import type { UserRow } from '../../types/users/users.types';
 
 /** 등록된 전체 사용자 목록을 조회하는 관리자(admin) 전용 화면 */
 export function UsersPage() {

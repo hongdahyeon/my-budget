@@ -1,26 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { AuthUser } from '../../types/auth/auth.types';
-
-interface DashboardProps {
-  user: AuthUser;
-}
-
-interface CalendarCategory {
-  id: number;
-  name: string;
-}
-
-interface CalendarItem {
-  id: number;
-  category: 'budget' | 'schedule';
-  start_date: string;
-  end_date: string;
-  title: string;
-  amount: number;
-  memo: string;
-  checked?: number;
-  categories?: CalendarCategory[];
-}
+import {
+  PIE_COLORS,
+  type CalendarItem,
+  type DashboardProps,
+} from '../../types/dashboard/dashboard.types';
 
 function formatDateKey(d: Date): string {
   const y = d.getFullYear();
@@ -28,15 +11,6 @@ function formatDateKey(d: Date): string {
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
-
-const PIE_COLORS = [
-  '#3b82f6',
-  '#6366f1',
-  '#10b981',
-  '#f59e0b',
-  '#ec4899',
-  '#8b5cf6',
-];
 
 /** 월별·카테고리별 지출 그래프 및 금일/주간 Todo 일정표를 표시하는 대시보드 화면 */
 export function Dashboard({ user: _user }: DashboardProps) {
