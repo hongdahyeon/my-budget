@@ -7,6 +7,16 @@
 
 ---
 
+## 2026-12-28
+
+- **수정한 파일**: `server/index.ts`, `src/components/calendar/CalendarPage.tsx`
+  - `GET /api/calendar/categories` 응답에 `calendar_item_categories` 연결 건수(`usage_count`)를 포함하도록 수정
+  - `DELETE /api/calendar/categories/:id`에서 이미 항목에 연결된 카테고리는 삭제할 수 없도록 `409` 검증 추가
+  - 캘린더 등록/수정 모달의 카테고리 선택 UI를 Select2 유사 검색·다중 선택 드롭다운으로 개편하고, 현재 유형(`budget` / `schedule`)에 속한 카테고리만 검색·조회되도록 구현
+  - 드롭다운 내 각 카테고리별 삭제 버튼 추가(이미 연결된 카테고리는 삭제 버튼 비활성화)
+- **수정한 파일**: `docs/todo_list.md`, `docs/work_log.md`
+  - 완료된 23번 항목 체크 및 작업 일지 기록
+
 ## 2026-12-27
 
 - **수정한 파일**: `src/components/calendar/CalendarPage.tsx`

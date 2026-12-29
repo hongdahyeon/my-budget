@@ -22,6 +22,7 @@ interface CategoryTag {
   id: number;
   type: EventCategory;
   name: string;
+  usage_count?: number;
 }
 
 interface CalendarEvent {
@@ -147,6 +148,8 @@ export function CalendarPage() {
   const [mood, setMood] = useState('행복');
   const [diaryViewMode, setDiaryViewMode] = useState(false);
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<number[]>([]);
+  const [categorySearch, setCategorySearch] = useState('');
+  const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -217,10 +220,18 @@ export function CalendarPage() {
   }, [events, filterMode]);
 
   // 현재 모달 구분(가게부/일정표)에 해당하는 카테고리 목록
+  // 현재 모달에서 선택한 구분(가계부/일정표)에 맞는 카테고리만 필터링
   const availableCategories = useMemo(
     () => allCategories.filter((c) => c.type === category),
     [allCategories, category]
   );
+
+  // 검색어로 필터링된 카테고리 목록
+  const filteredCategories = useMemo(() => {
+    const q = categorySearch.trim().toLowerCase();
+    if (!q) return availableCategories;
+    return availableCategories.filter((c) => c.name.toLowerCase().includes(q));
+  }, [availableCategories, categorySearch]);
 
   const selectedDateSet = useMemo(() => new Set(selectedDates), [selectedDates]);
 
@@ -396,6 +407,26 @@ export function CalendarPage() {
       prev.includes(created.id) ? prev : [...prev, created.id]
     );
     setNewCategoryName('');
+    setCategorySearch('');
+  };
+
+  // 미사용 카테고리 삭제
+  const handleDeleteCategory = async (cat: CategoryTag) => {
+    if ((cat.usage_count ?? 0) > 0) return;
+    setFormError('');
+
+    const res = await fetch(`/api/calendar/categories/${cat.id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    const data = (await res.json()) as { deleted?: boolean; error?: string };
+    if (!res.ok || !data.deleted) {
+      setFormError(data.error || '카테고리 삭제에 실패했습니다.');
+      return;
+    }
+
+    setAllCategories((prev) => prev.filter((c) => c.id !== cat.id));
+    setSelectedCategoryIds((prev) => prev.filter((id) => id !== cat.id));
   };
 
   // 모달 폼 제출 시 신규 등록 또는 수정 API 호출
@@ -1284,34 +1315,129 @@ export function CalendarPage() {
                 </div>
               )}
 
-              {/* Select2 스타일 다중 카테고리 선택 및 추가 (선택) */}
-              <div>
+              {/* Select2 스타일 다중 카테고리 검색/선택/삭제 (선택) */}
+              <div className="relative">
                 <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
                   카테고리 (선택 · 다중 선택)
                 </label>
                 <div className="space-y-2 rounded-xl border border-slate-200 p-2.5 dark:border-slate-700">
-                  {availableCategories.length > 0 && (
+                  {/* 선택된 카테고리 칩 */}
+                  {selectedCategoryIds.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
-                      {availableCategories.map((cat) => {
-                        const active = selectedCategoryIds.includes(cat.id);
-                        return (
-                          <button
+                      {availableCategories
+                        .filter((c) => selectedCategoryIds.includes(c.id))
+                        .map((cat) => (
+                          <span
                             key={cat.id}
-                            type="button"
-                            onClick={() => toggleCategoryId(cat.id)}
-                            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                              active
-                                ? 'bg-blue-600 text-white'
-                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                            }`}
+                            className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2.5 py-0.5 text-[11px] font-medium text-white"
                           >
-                            {active ? `✓ ${cat.name}` : `+ ${cat.name}`}
-                          </button>
-                        );
-                      })}
+                            {cat.name}
+                            <button
+                              type="button"
+                              onClick={() => toggleCategoryId(cat.id)}
+                              className="ml-0.5 rounded-full hover:bg-blue-700 px-1 text-[10px]"
+                              title="선택 해제"
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        ))}
                     </div>
                   )}
 
+                  {/* 검색 및 드롭다운 토글 입력창 */}
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={categorySearch}
+                      onFocus={() => setIsCategoryDropdownOpen(true)}
+                      onChange={(e) => {
+                        setCategorySearch(e.target.value);
+                        setIsCategoryDropdownOpen(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setIsCategoryDropdownOpen(false);
+                        }
+                      }}
+                      placeholder={`${CATEGORY_LABEL[category]} 카테고리 검색...`}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIsCategoryDropdownOpen((prev) => !prev)
+                      }
+                      className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                    >
+                      {isCategoryDropdownOpen ? '닫기 ▲' : '목록 ▼'}
+                    </button>
+                  </div>
+
+                  {/* Select2 드롭다운 목록 */}
+                  {isCategoryDropdownOpen && (
+                    <div className="max-h-40 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
+                      {filteredCategories.length === 0 ? (
+                        <div className="px-3 py-2 text-xs text-slate-400">
+                          검색된 {CATEGORY_LABEL[category]} 카테고리가 없습니다.
+                        </div>
+                      ) : (
+                        filteredCategories.map((cat) => {
+                          const active = selectedCategoryIds.includes(cat.id);
+                          const inUse = (cat.usage_count ?? 0) > 0;
+                          return (
+                            <div
+                              key={cat.id}
+                              className="flex items-center justify-between border-b border-slate-100 px-2.5 py-1.5 text-xs last:border-b-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/70"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => toggleCategoryId(cat.id)}
+                                className="flex flex-1 items-center gap-2 text-left"
+                              >
+                                <span
+                                  className={`inline-flex h-4 w-4 items-center justify-center rounded border text-[10px] ${
+                                    active
+                                      ? 'border-blue-600 bg-blue-600 text-white'
+                                      : 'border-slate-300 dark:border-slate-600'
+                                  }`}
+                                >
+                                  {active ? '✓' : ''}
+                                </span>
+                                <span className="font-medium text-slate-700 dark:text-slate-200">
+                                  {cat.name}
+                                </span>
+                                {inUse && (
+                                  <span className="text-[10px] text-slate-400">
+                                    ({cat.usage_count}건)
+                                  </span>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={inUse}
+                                onClick={() => void handleDeleteCategory(cat)}
+                                title={
+                                  inUse
+                                    ? '이미 항목에 연결된 카테고리는 삭제할 수 없습니다.'
+                                    : '카테고리 삭제'
+                                }
+                                className={`ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium transition ${
+                                  inUse
+                                    ? 'cursor-not-allowed text-slate-300 dark:text-slate-600'
+                                    : 'text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                                }`}
+                              >
+                                삭제
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+
+                  {/* 새 카테고리 추가 */}
                   <div className="flex gap-1.5">
                     <input
                       type="text"

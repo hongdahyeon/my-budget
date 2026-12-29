@@ -92,12 +92,22 @@ app.get(
         type === 'budget' || type === 'schedule'
           ? db
               .prepare(
-                'SELECT id, type, name FROM calendar_categories WHERE user_id = ? AND type = ? ORDER BY name ASC'
+                `SELECT c.id, c.type, c.name, COUNT(m.item_id) AS usage_count
+                 FROM calendar_categories c
+                 LEFT JOIN calendar_item_categories m ON m.category_id = c.id
+                 WHERE c.user_id = ? AND c.type = ?
+                 GROUP BY c.id
+                 ORDER BY c.name ASC`
               )
               .all(req.user!.user_id, type)
           : db
               .prepare(
-                'SELECT id, type, name FROM calendar_categories WHERE user_id = ? ORDER BY type ASC, name ASC'
+                `SELECT c.id, c.type, c.name, COUNT(m.item_id) AS usage_count
+                 FROM calendar_categories c
+                 LEFT JOIN calendar_item_categories m ON m.category_id = c.id
+                 WHERE c.user_id = ?
+                 GROUP BY c.id
+                 ORDER BY c.type ASC, c.name ASC`
               )
               .all(req.user!.user_id);
       res.json({ categories: rows });
@@ -151,10 +161,26 @@ app.delete(
   requireAuth,
   (req: express.Request & { user?: SessionUser }, res) => {
     const id = Number(req.params.id);
-    const info = db
-      .prepare('DELETE FROM calendar_categories WHERE id = ? AND user_id = ?')
-      .run(id, req.user!.user_id);
-    res.json({ deleted: info.changes > 0 });
+    try {
+      const used = db
+        .prepare(
+          'SELECT 1 FROM calendar_item_categories WHERE category_id = ? LIMIT 1'
+        )
+        .get(id);
+      if (used) {
+        res
+          .status(409)
+          .json({ error: '이미 항목에 연결된 카테고리는 삭제할 수 없습니다.' });
+        return;
+      }
+
+      const info = db
+        .prepare('DELETE FROM calendar_categories WHERE id = ? AND user_id = ?')
+        .run(id, req.user!.user_id);
+      res.json({ deleted: info.changes > 0 });
+    } catch {
+      res.status(500).json({ error: '카테고리 삭제 중 오류가 발생했습니다.' });
+    }
   }
 );
 
