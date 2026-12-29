@@ -7,6 +7,21 @@
 
 ---
 
+## 2026-12-29
+
+- **수정한 파일**: `server/db.ts`, `server/index.ts`
+  - 사용자별 주별/월별/연도별 한도 및 알림 기준(%) 저장을 위한 `user_budget_limits` 테이블 추가
+  - `/api/budget-limits` (`GET`, `PUT`, `DELETE`) API 추가 및 기간별 지출 합산·기준 도달 알림(`alerts`) 계산 로직 구현
+- **수정한 파일**: `src/components/mypage/MyPage.tsx`
+  - 마이페이지에 `나의 한도 설정` 카드 추가(주별/월별/연도별 한도 금액, 알림 퍼센트 설정, 사용률 진행 바, 저장/해제 기능)
+- **수정한 파일**: `src/App.tsx`
+  - 상단 헤더 알림 드롭다운에 `한도 알림` 섹션을 추가하고 기존 `금일 미완료 일정` 섹션과 시각적으로 구분하여 표시
+  - 상단 헤더 알림 벨 아이콘에 금일 미완료(`unchecked`) 일정 건수 배지 표시 추가
+  - 알림 드롭다운 메뉴에서 금일 진행되어야 하는 미완료 일정(`GET /api/calendar/items?start=오늘&end=오늘&category=schedule` 중 `!checked`)을 조회하여 나열하도록 구현
+  - 알림 목록 내 체크박스 클릭 시 `PATCH /api/calendar/items/:id/checked`로 완료 처리하고 알림 드롭다운 목록에서 즉시 제거되도록 구현
+- **수정한 파일**: `docs/todo_list.md`, `docs/work_log.md`
+  - 완료된 24번 항목 체크 및 작업 일지 기록
+
 ## 2026-12-28
 
 - **수정한 파일**: `server/index.ts`, `src/components/calendar/CalendarPage.tsx`

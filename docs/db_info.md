@@ -25,3 +25,8 @@
 - **주요 컬럼**: `id` (PK), `user_id`, `category` (`'budget' | 'schedule'`), `start_date`, `end_date`, `title`, `amount` (INTEGER), `memo`, `categories` (JSON 문자열), `is_active` (`0 | 1`), `last_generated_month` (`YYYY-MM`), `created_at`, `updated_at`
 - **인덱스**: `idx_recurring_user (user_id, is_active)`
 
+## 6. `user_budget_limits`
+- **설명**: 사용자별 주별/월별/연도별 지출 한도 및 알림 기준(%) 설정 저장
+- **주요 컬럼**: `id` (PK), `user_id`, `period_type` (`'weekly' | 'monthly' | 'yearly'`), `limit_amount` (INTEGER), `alert_percent` (INTEGER, 기본 80), `created_at`, `updated_at`
+- **제약조건**: `UNIQUE (user_id, period_type)`
+

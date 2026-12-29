@@ -80,6 +80,18 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_recurring_user
     ON recurring_items (user_id, is_active);
+
+  -- 사용자별 주별/월별/연도별 지출 한도 및 알림 기준(%) 설정 테이블
+  CREATE TABLE IF NOT EXISTS user_budget_limits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,                                            -- 사용자 ID (users.user_id)
+    period_type TEXT NOT NULL CHECK (period_type IN ('weekly', 'monthly', 'yearly')), -- 기간 코드 (주별/월별/연도별)
+    limit_amount INTEGER NOT NULL DEFAULT 0,                          -- 설정된 한도 금액 (원)
+    alert_percent INTEGER NOT NULL DEFAULT 80,                        -- 알림 기준 퍼센트 (예: 80 -> 80% 도달 시 알림)
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),  -- 생성 일시
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),  -- 수정 일시
+    UNIQUE (user_id, period_type)
+  );
 `);
 
 // 기존 calendar_items 테이블에 checked 컬럼이 없는 경우 추가
