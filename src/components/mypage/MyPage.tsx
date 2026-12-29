@@ -30,6 +30,27 @@ interface RecurringItem {
   last_generated_month: string;
 }
 
+type BudgetPeriodType = 'weekly' | 'monthly' | 'yearly';
+
+interface BudgetLimitItem {
+  period_type: BudgetPeriodType;
+  limit_amount: number;
+  alert_percent: number;
+  spent_amount: number;
+  usage_percent: number;
+  is_alert: boolean;
+  period_start: string;
+  period_end: string;
+}
+
+const PERIOD_LABELS: Record<BudgetPeriodType, string> = {
+  weekly: '주별',
+  monthly: '월별',
+  yearly: '연도별',
+};
+
+const PERIOD_ORDER: BudgetPeriodType[] = ['weekly', 'monthly', 'yearly'];
+
 function getTodayDateKey(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -43,6 +64,101 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState(user.name);
   const [editEmail, setEditEmail] = useState(user.email || '');
+
+  // 나의 한도 설정 상태
+  const [budgetLimits, setBudgetLimits] = useState<Partial<Record<BudgetPeriodType, BudgetLimitItem>>>({});
+  const [limitForms, setLimitForms] = useState<
+    Record<BudgetPeriodType, { limit_amount: string; alert_percent: number }>
+  >({
+    weekly: { limit_amount: '', alert_percent: 80 },
+    monthly: { limit_amount: '', alert_percent: 80 },
+    yearly: { limit_amount: '', alert_percent: 80 },
+  });
+  const [limitSavingPeriod, setLimitSavingPeriod] = useState<BudgetPeriodType | null>(null);
+  const [limitMessage, setLimitMessage] = useState<string | null>(null);
+
+  const fetchBudgetLimits = async () => {
+    try {
+      const res = await fetch('/api/budget-limits', { credentials: 'include', cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { limits?: BudgetLimitItem[] };
+      const map: Partial<Record<BudgetPeriodType, BudgetLimitItem>> = {};
+      const nextForms: Record<BudgetPeriodType, { limit_amount: string; alert_percent: number }> = {
+        weekly: { limit_amount: '', alert_percent: 80 },
+        monthly: { limit_amount: '', alert_percent: 80 },
+        yearly: { limit_amount: '', alert_percent: 80 },
+      };
+      for (const item of data.limits ?? []) {
+        map[item.period_type] = item;
+        nextForms[item.period_type] = {
+          limit_amount: item.limit_amount > 0 ? item.limit_amount.toLocaleString('ko-KR') : '',
+          alert_percent: item.alert_percent,
+        };
+      }
+      setBudgetLimits(map);
+      setLimitForms(nextForms);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    void fetchBudgetLimits();
+  }, []);
+
+  const handleSaveLimit = async (periodType: BudgetPeriodType) => {
+    const form = limitForms[periodType];
+    const numericAmount = Number(form.limit_amount.replace(/,/g, '').trim() || '0');
+    if (!Number.isFinite(numericAmount) || numericAmount < 0) {
+      setLimitMessage('올바른 한도 금액을 입력해 주세요.');
+      return;
+    }
+    setLimitSavingPeriod(periodType);
+    setLimitMessage(null);
+    try {
+      const res = await fetch('/api/budget-limits', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          period_type: periodType,
+          limit_amount: numericAmount,
+          alert_percent: form.alert_percent,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json()) as { error?: string };
+        setLimitMessage(err.error ?? '한도 저장에 실패했습니다.');
+        return;
+      }
+      await fetchBudgetLimits();
+      window.dispatchEvent(new Event('budget-limits-updated'));
+      setLimitMessage(`${PERIOD_LABELS[periodType]} 한도가 저장되었습니다.`);
+    } catch {
+      setLimitMessage('한도 저장 중 오류가 발생했습니다.');
+    } finally {
+      setLimitSavingPeriod(null);
+    }
+  };
+
+  const handleDeleteLimit = async (periodType: BudgetPeriodType) => {
+    setLimitSavingPeriod(periodType);
+    setLimitMessage(null);
+    try {
+      const res = await fetch(`/api/budget-limits/${periodType}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (!res.ok) return;
+      await fetchBudgetLimits();
+      window.dispatchEvent(new Event('budget-limits-updated'));
+      setLimitMessage(`${PERIOD_LABELS[periodType]} 한도가 해제되었습니다.`);
+    } catch {
+      setLimitMessage('한도 해제 중 오류가 발생했습니다.');
+    } finally {
+      setLimitSavingPeriod(null);
+    }
+  };
   const [emailCheckedOk, setEmailCheckedOk] = useState(true);
   const [emailCheckMessage, setEmailCheckMessage] = useState('');
   const [checkingEmail, setCheckingEmail] = useState(false);
@@ -682,6 +798,142 @@ export function MyPage({ user, onUserUpdated }: MyPageProps) {
                 </div>
               ))
             )}
+          </div>
+        </div>
+
+        {/* 나의 한도 설정 */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-base font-bold">나의 한도 설정</h4>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                주별·월별·연도별 지출 한도와 알림 기준(%)을 설정하면 기준 도달 시 상단 알림에 표시됩니다.
+              </p>
+            </div>
+            {limitMessage && (
+              <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                {limitMessage}
+              </span>
+            )}
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+            {PERIOD_ORDER.map((periodType) => {
+              const saved = budgetLimits[periodType];
+              const form = limitForms[periodType];
+              const isSaving = limitSavingPeriod === periodType;
+              const progress = saved ? Math.min(100, saved.usage_percent) : 0;
+
+              return (
+                <div
+                  key={periodType}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                      {PERIOD_LABELS[periodType]} 한도
+                    </span>
+                    {saved && saved.limit_amount > 0 && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          saved.is_alert
+                            ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300'
+                            : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
+                        }`}
+                      >
+                        {saved.usage_percent}% 사용
+                      </span>
+                    )}
+                  </div>
+
+                  {saved && saved.limit_amount > 0 && (
+                    <div className="mt-2">
+                      <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                        <span>{saved.spent_amount.toLocaleString('ko-KR')}원</span>
+                        <span>{saved.limit_amount.toLocaleString('ko-KR')}원</span>
+                      </div>
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            saved.is_alert ? 'bg-amber-500' : 'bg-emerald-500'
+                          }`}
+                          style={{ width: `${progress}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="mt-3 space-y-2.5">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        한도 금액 (원)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={form.limit_amount}
+                        onChange={(e) => {
+                          const raw = e.target.value.replace(/[^0-9]/g, '');
+                          const formatted = raw ? Number(raw).toLocaleString('ko-KR') : '';
+                          setLimitForms((prev) => ({
+                            ...prev,
+                            [periodType]: { ...prev[periodType], limit_amount: formatted },
+                          }));
+                        }}
+                        placeholder="예: 500,000"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        알림 설정 (%)
+                      </label>
+                      <select
+                        value={form.alert_percent}
+                        onChange={(e) =>
+                          setLimitForms((prev) => ({
+                            ...prev,
+                            [periodType]: {
+                              ...prev[periodType],
+                              alert_percent: Number(e.target.value),
+                            },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <option value={70}>70% 도달 시 알림</option>
+                        <option value={80}>80% 도달 시 알림</option>
+                        <option value={90}>90% 도달 시 알림</option>
+                        <option value={95}>95% 도달 시 알림</option>
+                        <option value={100}>100% 도달 시 알림</option>
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => void handleSaveLimit(periodType)}
+                        className="flex-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                      >
+                        {isSaving ? '저장 중...' : '저장'}
+                      </button>
+                      {saved && (
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => void handleDeleteLimit(periodType)}
+                          className="rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-900/60 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                        >
+                          해제
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

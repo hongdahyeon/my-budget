@@ -16,6 +16,36 @@ const MENU_TITLES: Record<MenuKey, string> = {
   calendar: '캘린더',
 };
 
+interface NotificationItem {
+  id: number;
+  title: string;
+  start_date: string;
+  end_date: string;
+  checked?: number;
+}
+
+interface BudgetLimitAlert {
+  period_type: 'weekly' | 'monthly' | 'yearly';
+  limit_amount: number;
+  alert_percent: number;
+  spent_amount: number;
+  usage_percent: number;
+}
+
+const BUDGET_PERIOD_LABELS: Record<BudgetLimitAlert['period_type'], string> = {
+  weekly: '주별',
+  monthly: '월별',
+  yearly: '연도별',
+};
+
+function getTodayYmd(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 const HEALTH_POLL_INTERVAL_MS = 60_000;
 
 /** 앱 전체 레이아웃 셸, 인증 분기, 상단 헤더 아이콘 메뉴 전환을 담당하는 루트 컴포넌트 */
@@ -27,6 +57,9 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [dbConnected, setDbConnected] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [notifItems, setNotifItems] = useState<NotificationItem[]>([]);
+  const [limitAlerts, setLimitAlerts] = useState<BudgetLimitAlert[]>([]);
+  const [notifLoading, setNotifLoading] = useState(false);
   const [adminMenuOpen, setAdminMenuOpen] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
@@ -36,6 +69,81 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
   }, [dark]);
+
+  // 금일 미완료(unchecked) 일정 및 한도 초과/도달 알림 조회
+  const fetchNotifications = useCallback(async () => {
+    if (!user) {
+      setNotifItems([]);
+      setLimitAlerts([]);
+      return;
+    }
+    setNotifLoading(true);
+    try {
+      const today = getTodayYmd();
+      const [calRes, limitRes] = await Promise.all([
+        fetch(`/api/calendar/items?start=${today}&end=${today}&category=schedule`, {
+          credentials: 'include',
+          cache: 'no-store',
+        }),
+        fetch('/api/budget-limits', {
+          credentials: 'include',
+          cache: 'no-store',
+        }),
+      ]);
+      if (calRes.ok) {
+        const data = (await calRes.json()) as { items?: NotificationItem[] };
+        setNotifItems((data.items ?? []).filter((item) => !item.checked));
+      }
+      if (limitRes.ok) {
+        const limitData = (await limitRes.json()) as { alerts?: BudgetLimitAlert[] };
+        setLimitAlerts(limitData.alerts ?? []);
+      }
+    } catch {
+      // 네트워크 오류 시 기존 목록 유지
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void fetchNotifications();
+  }, [fetchNotifications]);
+
+  useEffect(() => {
+    if (notifOpen) {
+      void fetchNotifications();
+    }
+  }, [notifOpen, fetchNotifications]);
+
+  useEffect(() => {
+    const onRefresh = () => {
+      void fetchNotifications();
+    };
+    window.addEventListener('focus', onRefresh);
+    window.addEventListener('calendar-items-updated', onRefresh);
+    window.addEventListener('budget-limits-updated', onRefresh);
+    return () => {
+      window.removeEventListener('focus', onRefresh);
+      window.removeEventListener('calendar-items-updated', onRefresh);
+      window.removeEventListener('budget-limits-updated', onRefresh);
+    };
+  }, [fetchNotifications]);
+
+  const handleCheckNotification = async (id: number) => {
+    try {
+      const res = await fetch(`/api/calendar/items/${id}/checked`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ checked: true }),
+      });
+      if (!res.ok) return;
+      setNotifItems((prev) => prev.filter((item) => item.id !== id));
+      window.dispatchEvent(new Event('calendar-items-updated'));
+    } catch {
+      // ignore
+    }
+  };
 
   // /api/health 헬스체크 (1분 주기 + 탭 복귀/수동 클릭 시 즉시 실행)
   const checkHealth = useCallback(async () => {
@@ -202,7 +310,7 @@ export default function App() {
             }}
             title="알림"
             aria-label="알림"
-            className={iconBtnClass(notifOpen)}
+            className={`${iconBtnClass(notifOpen)} relative`}
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -217,12 +325,26 @@ export default function App() {
               <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
               <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
             </svg>
+            {notifItems.length + limitAlerts.length > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white">
+                {notifItems.length + limitAlerts.length > 99
+                  ? '99+'
+                  : notifItems.length + limitAlerts.length}
+              </span>
+            )}
           </button>
 
           {notifOpen && (
-            <div className="absolute right-0 top-11 z-40 w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+            <div className="absolute right-0 top-11 z-40 w-80 rounded-xl border border-slate-200 bg-white p-3 shadow-lg dark:border-slate-700 dark:bg-slate-900">
               <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
-                <span className="text-xs font-bold">알림</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold">알림</span>
+                  {notifItems.length + limitAlerts.length > 0 && (
+                    <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600 dark:bg-rose-900/40 dark:text-rose-300">
+                      {notifItems.length + limitAlerts.length}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => setNotifOpen(false)}
@@ -231,9 +353,99 @@ export default function App() {
                   닫기
                 </button>
               </div>
-              <p className="py-4 text-center text-xs text-slate-400 dark:text-slate-500">
-                새로운 알림이 없습니다.
-              </p>
+              {notifLoading && notifItems.length === 0 && limitAlerts.length === 0 ? (
+                <p className="py-4 text-center text-xs text-slate-400 dark:text-slate-500">
+                  불러오는 중...
+                </p>
+              ) : notifItems.length === 0 && limitAlerts.length === 0 ? (
+                <p className="py-4 text-center text-xs text-slate-400 dark:text-slate-500">
+                  새로운 알림이 없습니다.
+                </p>
+              ) : (
+                <div className="max-h-80 space-y-3 overflow-y-auto pr-0.5">
+                  {limitAlerts.length > 0 && (
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between px-0.5">
+                        <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                          한도 알림
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          {limitAlerts.length}건
+                        </span>
+                      </div>
+                      <ul className="space-y-1.5">
+                        {limitAlerts.map((alert) => (
+                          <li key={alert.period_type}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveMenu('mypage');
+                                setNotifOpen(false);
+                              }}
+                              className="w-full rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-2 text-left text-xs transition hover:bg-amber-100/70 dark:border-amber-900/60 dark:bg-amber-950/30 dark:hover:bg-amber-950/50"
+                            >
+                              <div className="flex items-center justify-between font-semibold text-amber-800 dark:text-amber-300">
+                                <span>{BUDGET_PERIOD_LABELS[alert.period_type]} 한도 {alert.usage_percent}% 도달</span>
+                                <span className="rounded bg-amber-200/80 px-1.5 py-0.5 text-[10px] dark:bg-amber-900/70">
+                                  기준 {alert.alert_percent}%
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-amber-700/90 dark:text-amber-400/90">
+                                {alert.spent_amount.toLocaleString('ko-KR')}원 /{' '}
+                                {alert.limit_amount.toLocaleString('ko-KR')}원
+                              </p>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {notifItems.length > 0 && (
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between px-0.5">
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                          금일 미완료 일정
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          {notifItems.length}건
+                        </span>
+                      </div>
+                      <ul className="space-y-1.5">
+                        {notifItems.map((item) => (
+                          <li
+                            key={item.id}
+                            className="flex items-center gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/50"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={false}
+                              onChange={() => void handleCheckNotification(item.id)}
+                              aria-label={`${item.title} 완료 처리`}
+                              className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveMenu('calendar');
+                                setNotifOpen(false);
+                              }}
+                              className="min-w-0 flex-1 text-left font-medium text-slate-700 hover:text-indigo-600 dark:text-slate-200 dark:hover:text-indigo-400"
+                            >
+                              <span className="block truncate">{item.title}</span>
+                              <span className="block text-[10px] text-slate-400 dark:text-slate-500">
+                                {item.start_date === item.end_date
+                                  ? item.start_date
+                                  : `${item.start_date} ~ ${item.end_date}`}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

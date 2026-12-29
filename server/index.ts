@@ -927,10 +927,300 @@ app.delete(
   }
 );
 
+type BudgetPeriodType = 'weekly' | 'monthly' | 'yearly';
+
+interface BudgetLimitRow {
+  id: number;
+  user_id: string;
+  period_type: BudgetPeriodType;
+  limit_amount: number;
+  alert_percent: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function formatLocalYmd(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getPeriodRange(periodType: BudgetPeriodType, now = new Date()): { start: string; end: string } {
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  if (periodType === 'weekly') {
+    const day = now.getDay(); // 0(Sun) ~ 6(Sat)
+    const diffToMon = day === 0 ? -6 : 1 - day;
+    const start = new Date(y, m, now.getDate() + diffToMon);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    return { start: formatLocalYmd(start), end: formatLocalYmd(end) };
+  }
+  if (periodType === 'monthly') {
+    const start = new Date(y, m, 1);
+    const end = new Date(y, m + 1, 0);
+    return { start: formatLocalYmd(start), end: formatLocalYmd(end) };
+  }
+  return { start: `${y}-01-01`, end: `${y}-12-31` };
+}
+
+app.get(
+  '/api/budget-limits',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    try {
+      const userId = req.user!.user_id;
+      const rows = db
+        .prepare(
+          `SELECT id, user_id, period_type, limit_amount, alert_percent, created_at, updated_at
+           FROM user_budget_limits
+           WHERE user_id = ?`
+        )
+        .all(userId) as unknown as BudgetLimitRow[];
+
+      const limits = rows.map((row) => {
+        const { start, end } = getPeriodRange(row.period_type);
+        const spentRow = db
+          .prepare(
+            `SELECT COALESCE(SUM(amount), 0) AS total
+             FROM calendar_items
+             WHERE user_id = ? AND category = 'budget' AND start_date >= ? AND start_date <= ?`
+          )
+          .get(userId, start, end) as { total: number };
+        const spent_amount = Number(spentRow?.total ?? 0);
+        const usage_percent =
+          row.limit_amount > 0 ? Math.round((spent_amount / row.limit_amount) * 100) : 0;
+        const is_alert = row.limit_amount > 0 && usage_percent >= row.alert_percent;
+        return {
+          ...row,
+          spent_amount,
+          usage_percent,
+          is_alert,
+          period_start: start,
+          period_end: end,
+        };
+      });
+
+      const alerts = limits.filter((item) => item.is_alert);
+      res.json({ limits, alerts });
+    } catch {
+      res.status(500).json({ error: '한도 설정 조회 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.put(
+  '/api/budget-limits',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const { period_type, limit_amount, alert_percent } = req.body as {
+      period_type?: string;
+      limit_amount?: number;
+      alert_percent?: number;
+    };
+
+    if (period_type !== 'weekly' && period_type !== 'monthly' && period_type !== 'yearly') {
+      res.status(400).json({ error: '유효한 기간 코드(weekly, monthly, yearly)가 아닙니다.' });
+      return;
+    }
+
+    const amount = Number(limit_amount);
+    const percent = Number(alert_percent ?? 80);
+    if (!Number.isFinite(amount) || amount < 0) {
+      res.status(400).json({ error: '한도 금액은 0 이상의 숫자여야 합니다.' });
+      return;
+    }
+    if (!Number.isFinite(percent) || percent < 1 || percent > 100) {
+      res.status(400).json({ error: '알림 설정은 1~100 사이의 퍼센트여야 합니다.' });
+      return;
+    }
+
+    try {
+      db.prepare(
+        `INSERT INTO user_budget_limits (user_id, period_type, limit_amount, alert_percent)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (user_id, period_type) DO UPDATE SET
+           limit_amount = excluded.limit_amount,
+           alert_percent = excluded.alert_percent,
+           updated_at = datetime('now', 'localtime')`
+      ).run(req.user!.user_id, period_type, Math.round(amount), Math.round(percent));
+
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: '한도 설정 저장 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.delete(
+  '/api/budget-limits/:periodType',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const periodType = req.params.periodType;
+    if (periodType !== 'weekly' && periodType !== 'monthly' && periodType !== 'yearly') {
+      res.status(400).json({ error: '유효한 기간 코드가 아닙니다.' });
+      return;
+    }
+    try {
+      const info = db
+        .prepare('DELETE FROM user_budget_limits WHERE user_id = ? AND period_type = ?')
+        .run(req.user!.user_id, periodType);
+      res.json({ deleted: info.changes > 0 });
+    } catch {
+      res.status(500).json({ error: '한도 설정 삭제 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
 processMonthlyRecurringItems();
 setInterval(() => {
   try {
-    processMonthlyRecurringItems();
+    type BudgetPeriodType = 'weekly' | 'monthly' | 'yearly';
+
+interface BudgetLimitRow {
+  id: number;
+  user_id: string;
+  period_type: BudgetPeriodType;
+  limit_amount: number;
+  alert_percent: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function formatLocalYmd(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getPeriodRange(periodType: BudgetPeriodType, now = new Date()): { start: string; end: string } {
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  if (periodType === 'weekly') {
+    const day = now.getDay(); // 0(Sun) ~ 6(Sat)
+    const diffToMon = day === 0 ? -6 : 1 - day;
+    const start = new Date(y, m, now.getDate() + diffToMon);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    return { start: formatLocalYmd(start), end: formatLocalYmd(end) };
+  }
+  if (periodType === 'monthly') {
+    const start = new Date(y, m, 1);
+    const end = new Date(y, m + 1, 0);
+    return { start: formatLocalYmd(start), end: formatLocalYmd(end) };
+  }
+  return { start: `${y}-01-01`, end: `${y}-12-31` };
+}
+
+app.get(
+  '/api/budget-limits',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    try {
+      const userId = req.user!.user_id;
+      const rows = db
+        .prepare(
+          `SELECT id, user_id, period_type, limit_amount, alert_percent, created_at, updated_at
+           FROM user_budget_limits
+           WHERE user_id = ?`
+        )
+        .all(userId) as unknown as BudgetLimitRow[];
+
+      const limits = rows.map((row) => {
+        const { start, end } = getPeriodRange(row.period_type);
+        const spentRow = db
+          .prepare(
+            `SELECT COALESCE(SUM(amount), 0) AS total
+             FROM calendar_items
+             WHERE user_id = ? AND category = 'budget' AND start_date >= ? AND start_date <= ?`
+          )
+          .get(userId, start, end) as { total: number };
+        const spent_amount = Number(spentRow?.total ?? 0);
+        const usage_percent =
+          row.limit_amount > 0 ? Math.round((spent_amount / row.limit_amount) * 100) : 0;
+        const is_alert = row.limit_amount > 0 && usage_percent >= row.alert_percent;
+        return {
+          ...row,
+          spent_amount,
+          usage_percent,
+          is_alert,
+          period_start: start,
+          period_end: end,
+        };
+      });
+
+      const alerts = limits.filter((item) => item.is_alert);
+      res.json({ limits, alerts });
+    } catch {
+      res.status(500).json({ error: '한도 설정 조회 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.put(
+  '/api/budget-limits',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const { period_type, limit_amount, alert_percent } = req.body as {
+      period_type?: string;
+      limit_amount?: number;
+      alert_percent?: number;
+    };
+
+    if (period_type !== 'weekly' && period_type !== 'monthly' && period_type !== 'yearly') {
+      res.status(400).json({ error: '유효한 기간 코드(weekly, monthly, yearly)가 아닙니다.' });
+      return;
+    }
+
+    const amount = Number(limit_amount);
+    const percent = Number(alert_percent ?? 80);
+    if (!Number.isFinite(amount) || amount < 0) {
+      res.status(400).json({ error: '한도 금액은 0 이상의 숫자여야 합니다.' });
+      return;
+    }
+    if (!Number.isFinite(percent) || percent < 1 || percent > 100) {
+      res.status(400).json({ error: '알림 설정은 1~100 사이의 퍼센트여야 합니다.' });
+      return;
+    }
+
+    try {
+      db.prepare(
+        `INSERT INTO user_budget_limits (user_id, period_type, limit_amount, alert_percent)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (user_id, period_type) DO UPDATE SET
+           limit_amount = excluded.limit_amount,
+           alert_percent = excluded.alert_percent,
+           updated_at = datetime('now', 'localtime')`
+      ).run(req.user!.user_id, period_type, Math.round(amount), Math.round(percent));
+
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: '한도 설정 저장 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+app.delete(
+  '/api/budget-limits/:periodType',
+  requireAuth,
+  (req: express.Request & { user?: SessionUser }, res) => {
+    const periodType = req.params.periodType;
+    if (periodType !== 'weekly' && periodType !== 'monthly' && periodType !== 'yearly') {
+      res.status(400).json({ error: '유효한 기간 코드가 아닙니다.' });
+      return;
+    }
+    try {
+      const info = db
+        .prepare('DELETE FROM user_budget_limits WHERE user_id = ? AND period_type = ?')
+        .run(req.user!.user_id, periodType);
+      res.json({ deleted: info.changes > 0 });
+    } catch {
+      res.status(500).json({ error: '한도 설정 삭제 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+processMonthlyRecurringItems();
   } catch (err) {
     console.error('Monthly recurring items error:', err);
   }
